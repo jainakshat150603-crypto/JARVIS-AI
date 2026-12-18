@@ -24,7 +24,7 @@ BLOCKED_ACTION = re.compile(
 @router.post("/command", response_model=CommandResponse)
 async def command(payload: CommandRequest) -> CommandResponse:
     direct = route_command(payload.text)
-    if direct is not None:
+    if direct is not None and (direct.success or direct.intent == "NEEDS_DETAILS"):
         return direct
 
     text = payload.text[:900]
@@ -35,12 +35,21 @@ async def command(payload: CommandRequest) -> CommandResponse:
             parameters={},
             response_text="I can't perform sensitive actions by voice.",
         )
+    if re.match(r"^(what|who|where|why|how|when|tell me|explain)\b", text.lower()):
+        answer = await chat(text)
+        return CommandResponse(
+            success=True,
+            intent="CHAT",
+            parameters={},
+            response_text=answer[:240],
+        )
 
     prompt = (
         "Return one JSON object with intent, app_name, target, query, response_text. "
         "Allowed intents: OPEN_APP, PLAY_MEDIA, PAUSE_MEDIA, NEXT_TRACK, PREVIOUS_TRACK, "
         "UI_BACK, UI_SCROLL_DOWN, UI_SCROLL_UP, UI_ACTIVATE, UI_SEARCH, UI_OPEN_CHAT, "
-        "CHAT, UNSUPPORTED. OPEN_APP app_name must be only the installed app's visible name. "
+        "CHAT, UNSUPPORTED. Use CHAT for questions or general conversation, with a brief answer in response_text. "
+        "OPEN_APP app_name must be only the installed app's visible name. "
         "UI_OPEN_CHAT target is only the person's/chat name. UI_SEARCH query is only the text "
         "to search for in the current app. UI_ACTIVATE target is the exact visible, harmless "
         "control label explicitly named by the user. Never infer a tap, select sensitive "

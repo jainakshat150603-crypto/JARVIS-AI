@@ -83,4 +83,5 @@ def route_command(text: str) -> CommandResponse | None:
     for pattern, intent in media_patterns.items():
         if re.search(pattern, normalized):
             return _result(intent, text="Done.")
-    return None
+    return CommandResponse(success=False, intent="UNSUPPORTED", parameters={},
+                           response_text="I couldn't map that to a supported action.")

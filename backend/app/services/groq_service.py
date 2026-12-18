@@ -15,7 +15,7 @@ async def chat(prompt: str) -> str:
     payload = {
         "model": settings.groq_model,
         "temperature": 0.2,
-        "max_tokens": 300,
+        "max_tokens": 800,
         "messages": [
             {"role": "system", "content": "You are JARVIS. Reply briefly and never provide executable phone commands."},
             {"role": "user", "content": prompt},
