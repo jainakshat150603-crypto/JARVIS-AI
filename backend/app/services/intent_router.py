@@ -1,20 +1,86 @@
 import re
 from app.schemas.command import CommandResponse
 
-APP_PACKAGES={"whatsapp":"com.whatsapp","youtube":"com.google.android.youtube","chrome":"com.android.chrome","spotify":"com.spotify.music"}
-APP_ALIASES={"whats app":"whatsapp","you tube":"youtube","google chrome":"chrome","google music":"spotify"}
+def _result(intent: str, parameters: dict | None = None, text: str = "Okay.") -> CommandResponse:
+    return CommandResponse(
+        success=True,
+        intent=intent,
+        parameters=parameters or {},
+        response_text=text,
+    )
 
-def route_command(text:str)->CommandResponse:
-    normalized=re.sub(r"[^a-z0-9 ]"," ",text.lower())
-    normalized=re.sub(r"\s+"," ",normalized).strip()
-    normalized=re.sub(r"^(hey )?jarvis[ ,]*","",normalized).strip()
-    for alias,app in APP_ALIASES.items(): normalized=re.sub(rf"\b{re.escape(alias)}\b",app,normalized)
-    for app in APP_PACKAGES:
-        if re.search(rf"\b{app}\b", normalized) and re.search(r"\b(open|launch|start|show|go to)\b", normalized):
-            return CommandResponse(success=True,intent="OPEN_APP",parameters={"app_name":app,"package_name":APP_PACKAGES[app]},response_text=f"Opening {app}.")
-        if re.fullmatch(rf"(?:please )?(?:can you )?(?:open|launch|start|show|go to) (?:my )?{app}(?: app)?",normalized) or normalized==app:
-            return CommandResponse(success=True,intent="OPEN_APP",parameters={"app_name":app,"package_name":APP_PACKAGES[app]},response_text=f"Opening {app}.")
-    media_patterns={r"\b(play|start|resume) (the )?(music|song|media)\b":"PLAY_MEDIA",r"\b(pause|stop) (the )?(music|song|media)\b":"PAUSE_MEDIA",r"\b(next|skip) (track|song)\b":"NEXT_TRACK",r"\b(previous|back) (track|song)\b":"PREVIOUS_TRACK"}
-    for pattern,intent in media_patterns.items():
-        if re.search(pattern,normalized):return CommandResponse(success=True,intent=intent,parameters={},response_text="Done.")
-    return CommandResponse(success=False,intent="UNSUPPORTED",parameters={},response_text="I couldn't map that to a supported app or media control.")
+def route_command(text: str) -> CommandResponse | None:
+    normalized = re.sub(r"[^a-z0-9 ]", " ", text.lower())
+    normalized = re.sub(r"\s+", " ", normalized).strip()
+    normalized = re.sub(r"^(?:(?:hey )?jarvis)[ ,]*", "", normalized).strip()
+
+    if re.search(r"\b(go back|navigate back|back one page)\b", normalized):
+        return _result("UI_BACK", text="Going back.")
+    if re.search(r"\b(scroll|swipe)\s+(?:the page )?down\b", normalized):
+        return _result("UI_SCROLL_DOWN", text="Scrolling down.")
+    if re.search(r"\b(scroll|swipe)\s+(?:the page )?up\b", normalized):
+        return _result("UI_SCROLL_UP", text="Scrolling up.")
+
+    chat_match = re.fullmatch(
+        r"(?:please )?(?:open|show|go to|view) (?:the|a|my|any) ?"
+        r"(?:chat|conversation)(?: (?:with|for|named))?(?: (.+))?",
+        normalized,
+    )
+    if not chat_match:
+        chat_match = re.fullmatch(
+            r"(?:please )?(?:open|show|view) (.+?) (?:chat|conversation)",
+            normalized,
+        )
+    if chat_match:
+        target = (chat_match.group(1) or "").strip()
+        if not target:
+            return CommandResponse(
+                success=False, intent="NEEDS_DETAILS", parameters={},
+                response_text="Which chat should I open? Say, open chat with a name.",
+            )
+        return _result("UI_OPEN_CHAT", {"target": target[:100]}, f"Opening the chat with {target}.")
+
+    search_match = re.fullmatch(
+        r"(?:please )?(?:search(?: for)?|find|look for) (.+)",
+        normalized,
+    )
+    if search_match:
+        query = search_match.group(1).strip()
+        return _result("UI_SEARCH", {"query": query[:120]}, f"Searching for {query}.")
+
+    activation = re.fullmatch(
+        r"(?:please )?(?:tap|click|press|select|choose) (?:the )?(.+)",
+        normalized,
+    )
+    if activation:
+        target = activation.group(1).strip()
+        if re.search(r"\b(send|pay|purchase|buy|delete|remove|transfer|submit|confirm|log out|sign out)\b", target):
+            return CommandResponse(
+                success=False, intent="UNSUPPORTED", parameters={},
+                response_text="That control can make a sensitive change and isn't available by voice.",
+            )
+        return _result("UI_ACTIVATE", {"target": target[:100]}, f"Opening {target}.")
+
+    app_match = re.fullmatch(
+        r"(?:please )?(?:(?:can|could|would) you )?"
+        r"(?:open|launch|start|show|go to|open up) "
+        r"(?:(?:my|the) )?(.+?)(?: app| application)?",
+        normalized,
+    )
+    if app_match:
+        app = app_match.group(1).strip()
+        if re.search(r"\b(and then|then|and|after that)\b", app):
+            return None
+        if app and app not in {"chat", "conversation", "search", "it"}:
+            return _result("OPEN_APP", {"app_name": app[:100]}, f"Opening {app}.")
+
+    media_patterns = {
+        r"\b(play|start|resume) (the )?(music|song|media)\b": "PLAY_MEDIA",
+        r"\b(pause|stop) (the )?(music|song|media)\b": "PAUSE_MEDIA",
+        r"\b(next|skip) (track|song)\b": "NEXT_TRACK",
+        r"\b(previous|back) (track|song)\b": "PREVIOUS_TRACK",
+    }
+    for pattern, intent in media_patterns.items():
+        if re.search(pattern, normalized):
+            return _result(intent, text="Done.")
+    return None

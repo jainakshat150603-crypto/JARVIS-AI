@@ -5,7 +5,7 @@ plugins {
 }
 
 val jarvisApiBaseUrl = providers.gradleProperty("JARVIS_API_BASE_URL")
-    .orElse("http://127.0.0.1:5173")
+    .orElse("https://jarvis-api-xg0a.onrender.com")
     .get()
 
 android {
