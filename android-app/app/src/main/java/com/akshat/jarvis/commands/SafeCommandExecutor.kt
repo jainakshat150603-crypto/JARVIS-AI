@@ -43,7 +43,7 @@ class SafeCommandExecutor(private val context: Context) {
         }
     }
 
-    private fun openInstalledApp(requested: String?): String {
+    private suspend fun openInstalledApp(requested: String?): String {
         val name = requested?.trim()?.takeIf(String::isNotEmpty)
             ?: error("Say which app to open.")
         val normalizedRequest = normalizeAppName(name)
@@ -68,21 +68,29 @@ class SafeCommandExecutor(private val context: Context) {
         val intent = context.packageManager.getLaunchIntentForPackage(match.activityInfo.packageName)
             ?: error("$name has no launcher activity.")
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        val launchOptions = ActivityOptions.makeBasic()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            val options = ActivityOptions.makeBasic().apply {
-                pendingIntentCreatorBackgroundActivityStartMode =
-                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
-            }
-            PendingIntent.getActivity(
-                context,
-                match.activityInfo.packageName.hashCode(),
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                options.toBundle(),
-            ).send()
-        } else {
-            context.startActivity(intent)
+            launchOptions.setPendingIntentCreatorBackgroundActivityStartMode(
+                ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+            )
         }
+        val launch = PendingIntent.getActivity(
+            context,
+            match.activityInfo.packageName.hashCode(),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            launchOptions.toBundle(),
+        )
+        val senderOptions = ActivityOptions.makeBasic()
+        if (Build.VERSION.SDK_INT >= 35) {
+            senderOptions.setPendingIntentBackgroundActivityStartMode(
+                ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED,
+            )
+        }
+        Log.i(TAG, "Requesting launch for ${match.activityInfo.packageName}")
+        launch.send(context, 0, null, null, null, null, senderOptions.toBundle())
+        val opened = accessibility().waitForForegroundPackage(match.activityInfo.packageName)
+        if (!opened) error("Android did not open $name. Keep the phone unlocked and try again.")
         return "Opening ${match.loadLabel(context.packageManager)}."
     }
 

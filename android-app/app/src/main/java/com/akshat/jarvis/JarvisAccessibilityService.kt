@@ -33,6 +33,17 @@ class JarvisAccessibilityService : AccessibilityService() {
 
     fun goBack(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
 
+    suspend fun waitForForegroundPackage(packageName: String): Boolean =
+        withContext(Dispatchers.Main.immediate) {
+            repeat(35) {
+                if (rootInActiveWindow?.packageName?.toString() == packageName) {
+                    return@withContext true
+                }
+                delay(100)
+            }
+            false
+        }
+
     fun scroll(forward: Boolean): Boolean {
         checkMainThread()
         val root = rootInActiveWindow ?: return false
