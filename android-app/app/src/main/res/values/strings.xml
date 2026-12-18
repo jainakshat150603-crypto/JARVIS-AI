@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">JARVIS</string>
+    <string name="jarvis_accessibility_description">Allows JARVIS to navigate the screen when you explicitly ask it to go back, scroll, or activate a named visible control. It does not read or upload screen contents.</string>
+</resources>

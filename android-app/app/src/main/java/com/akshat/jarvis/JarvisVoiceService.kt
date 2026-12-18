@@ -86,7 +86,7 @@ class JarvisVoiceService:Service(),TextToSpeech.OnInitListener{
   val answer=withContext(Dispatchers.IO){try{
    val body=JSONObject().put("text",text).toString().toRequestBody("application/json".toMediaType())
    http.newCall(Request.Builder().url("${BuildConfig.JARVIS_API_BASE_URL.trimEnd('/')}/api/v1/assistant/command").post(body).build()).execute().use{r->
-    if(!r.isSuccessful)"Backend error HTTP ${r.code}" else {val j=JSONObject(r.body?.string()?:"{}");if(!j.optBoolean("success"))j.optString("response_text","I don't support that command yet.")else{val intent=j.optString("intent");val app=j.optJSONObject("parameters")?.optString("app_name");executor.execute(intent,app).fold({it},{it.message?:"Action failed"})}}
+    if(!r.isSuccessful)"Backend error HTTP ${r.code}" else {val j=JSONObject(r.body?.string()?:"{}");if(!j.optBoolean("success"))j.optString("response_text","I don't support that command yet.")else{val intent=j.optString("intent");val params=j.optJSONObject("parameters");val app=params?.optString("app_name");val target=params?.optString("target");executor.execute(intent,app,target).fold({it},{it.message?:"Action failed"})}}
    }
   }catch(e:Exception){"Backend connection failed (${e.javaClass.simpleName}). Check that the phone and computer are on the same Wi-Fi, the backend is running on port 5173, and the app was built with the computer Wi-Fi address."}}
   speakThen(answer){listen(if(mode==Mode.COMMAND)Mode.COMMAND else mode)}
