@@ -107,9 +107,10 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
                 recognitionBusy = false
                 recognizer?.destroy()
                 recognizer = null
+                android.util.Log.w("JARVIS_VOICE", "Recognizer error code: $error")
                 scope.launch {
-                    delay(350)
-                    if (mode == Mode.WAKE || mode == Mode.COMMAND) listen(mode)
+                    delay(if (error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1000 else 500)
+                    if (mode == Mode.WAKE || mode == Mode.COMMAND || mode == Mode.PAUSED) listen(mode)
                 }
             }
 
@@ -197,11 +198,26 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
             }
         })
         update(text)
-        if (tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, id) == null) after()
+        val speechResult = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
+        if (speechResult != TextToSpeech.SUCCESS) after()
     }
 
     private suspend fun process(text: String) {
-        update("Command: $text")
+        update("Processing your command")
+        val local = LocalCommandRouter.route(text)
+        if (local != null) {
+            val answer = executor.execute(
+                local.intent,
+                local.appName,
+                local.target,
+                local.query,
+            ).fold(
+                onSuccess = { it },
+                onFailure = { it.message ?: "I couldn't complete that action." },
+            )
+            speakThen(answer) { listen(if (mode == Mode.COMMAND) Mode.COMMAND else mode) }
+            return
+        }
         val call = withContext(Dispatchers.IO) {
             try {
                 val body = JSONObject().put("text", text)
@@ -213,7 +229,11 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
                         .build(),
                 ).execute().use { response ->
                     if (!response.isSuccessful) {
-                        CommandCall(error = "Backend error HTTP ${response.code}. Please try again.")
+                        android.util.Log.w("JARVIS_NETWORK", "Backend returned HTTP ${response.code}")
+                        val detail = runCatching {
+                            JSONObject(response.body?.string() ?: "{}").optString("detail")
+                        }.getOrNull()?.takeIf { it.isNotBlank() }?.take(180)
+                        CommandCall(error = detail ?: "Backend error HTTP ${response.code}. Please try again.")
                     } else {
                         val json = JSONObject(response.body?.string() ?: "{}")
                         val parameters = json.optJSONObject("parameters")
