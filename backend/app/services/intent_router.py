@@ -22,7 +22,7 @@ def route_command(text: str) -> CommandResponse | None:
         return _result("UI_SCROLL_UP", text="Scrolling up.")
 
     chat_match = re.fullmatch(
-        r"(?:please )?(?:open|show|go to|view) (?:the|a|my|any) ?"
+        r"(?:please )?(?:open|show|go to|view) (?:(?:the|a|my|any) )?"
         r"(?:chat|conversation)(?: (?:with|for|named))?(?: (.+))?",
         normalized,
     )
