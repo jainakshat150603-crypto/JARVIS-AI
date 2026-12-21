@@ -1,6 +1,8 @@
 package com.akshat.jarvis
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
+import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.os.Looper
@@ -17,6 +19,11 @@ import java.util.Locale
  * Screen content stays on-device; this service does not log or upload node text.
  */
 class JarvisAccessibilityService : AccessibilityService() {
+    private data class Draft(val packageName: String, val text: String)
+
+    private var lastSearch: Pair<String, String>? = null
+    private var draft: Draft? = null
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
@@ -31,7 +38,36 @@ class JarvisAccessibilityService : AccessibilityService() {
         super.onDestroy()
     }
 
-    fun goBack(): Boolean = performGlobalAction(GLOBAL_ACTION_BACK)
+    fun goBack(): Boolean {
+        checkMainThread()
+        draft = null
+        return performGlobalAction(GLOBAL_ACTION_BACK)
+    }
+
+    fun goHome(): Boolean {
+        checkMainThread()
+        lastSearch = null
+        draft = null
+        return performGlobalAction(GLOBAL_ACTION_HOME)
+    }
+
+    fun openNotifications(): Boolean {
+        checkMainThread()
+        return performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)
+    }
+
+    fun openQuickSettings(): Boolean {
+        checkMainThread()
+        return performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
+    }
+
+    fun lockScreen(): Boolean {
+        checkMainThread()
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false
+        lastSearch = null
+        draft = null
+        return performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
+    }
 
     suspend fun waitForForegroundPackage(packageName: String): Boolean =
         withContext(Dispatchers.Main.immediate) {
@@ -65,37 +101,178 @@ class JarvisAccessibilityService : AccessibilityService() {
     suspend fun searchInCurrentApp(query: String): String = withContext(Dispatchers.Main.immediate) {
         require(query.isNotBlank()) { "Say what you want to search for." }
         require(query.length <= 120) { "Search text is too long." }
+        draft = null
         var field = rootInActiveWindow?.let(::findSearchField)
         if (field == null && (activateVisibleLabel("Search") || activateVisibleLabel("Find"))) {
-            delay(350)
-            field = rootInActiveWindow?.let(::findSearchField)
+            repeat(5) {
+                field = rootInActiveWindow?.let(::findSearchField)
+                if (field != null) return@repeat
+                delay(80)
+            }
         }
         val searchField = field ?: error(
             "I couldn't find a search field. Open the app's Search screen and try again."
         )
         if (!enterText(searchField, query)) error("I couldn't enter text in the search field.")
         submitSearch(searchField)
+        val packageName = rootInActiveWindow?.packageName?.toString()
+            ?: error("I lost the current app while searching. Try again.")
+        lastSearch = query to packageName
         "Searching for $query."
+    }
+
+    suspend fun openLastSearchResult(): String = withContext(Dispatchers.Main.immediate) {
+        val (query, searchedPackage) = lastSearch
+            ?: error("Search for the person first, or say open chat with their name.")
+        if (rootInActiveWindow?.packageName?.toString() != searchedPackage) {
+            lastSearch = null
+            error("The app changed. Search for the person in this app first.")
+        }
+        openChatOrContact(query)
     }
 
     suspend fun openChatOrContact(name: String): String = withContext(Dispatchers.Main.immediate) {
         require(name.isNotBlank()) { "Say the chat or contact name." }
         require(name.length <= 100) { "That name is too long." }
+        draft = null
         if (activateMatchingLabel(name)) return@withContext "Opened $name."
 
         var field = rootInActiveWindow?.let(::findSearchField)
         if (field == null && (activateVisibleLabel("Search") || activateVisibleLabel("Find"))) {
-            delay(350)
-            field = rootInActiveWindow?.let(::findSearchField)
+            repeat(5) {
+                field = rootInActiveWindow?.let(::findSearchField)
+                if (field != null) return@repeat
+                delay(80)
+            }
         }
         val searchField = field ?: error(
             "I couldn't find a chat or search field. Open the app's chat list and try again."
         )
         if (!enterText(searchField, name)) error("I couldn't enter the chat name in search.")
         submitSearch(searchField)
-        delay(900)
-        if (activateMatchingLabel(name)) "Opened $name."
-        else "I searched for $name. The results are open; say open $name again if the chat is visible."
+        repeat(10) {
+            if (activateMatchingLabel(name)) return@withContext "Opened $name."
+            delay(100)
+        }
+        "I searched for $name. The results are open; say open $name again if the chat is visible."
+    }
+
+    fun typeIntoCurrentField(value: String): String {
+        checkMainThread()
+        check(!getSystemService(KeyguardManager::class.java).isDeviceLocked) {
+            "Unlock on the phone with its PIN or biometrics before dictating text."
+        }
+        require(value.isNotBlank()) { "Say the text after 'type'." }
+        require(value.length <= 500) { "Dictated text is too long. Use 500 characters or fewer." }
+        val root = rootInActiveWindow ?: error("Unlock the phone and open a text field first.")
+        val field = findWritableField(root)
+            ?: error("Open a chat or select a text field before saying 'type'.")
+        if (!enterText(field, value)) error("I couldn't type into this app's text field.")
+        val currentRoot = rootInActiveWindow ?: error("I lost the current app while typing. Try again.")
+        val packageName = currentRoot.packageName?.toString()
+            ?: error("I lost the current app while typing. Try again.")
+        val visibleText = findWritableField(currentRoot)?.text?.toString()
+            ?.takeIf { it.isNotBlank() }
+            ?: error("I couldn't verify the text in this app. Please check the draft.")
+        draft = Draft(packageName, visibleText)
+        return "Text entered. It has not been sent."
+    }
+
+    fun prepareDraftForSend(): String {
+        checkMainThread()
+        requireCurrentDraft()
+        Log.i(TAG, "Send draft ready for confirmation")
+        return "Send the typed message? Say yes or confirm send, or cancel."
+    }
+
+    fun sendConfirmedDraft(): String {
+        checkMainThread()
+        requireCurrentDraft()
+        val root = rootInActiveWindow ?: error("Open the chat before sending.")
+        val nodes = mutableListOf<AccessibilityNodeInfo>()
+        collectNodes(root, nodes)
+        val field = findWritableField(root) ?: error("Open the chat before sending.")
+        val fieldBounds = Rect().also(field::getBoundsInScreen)
+        val sendControls = nodes.asSequence()
+            .filter { it.isVisibleToUser && it.isEnabled && !it.isEditable }
+            .filter { node ->
+                val labelMatches = listOfNotNull(node.text, node.contentDescription).any { label ->
+                    label.toString().trim().lowercase(Locale.ROOT) in setOf("send", "send message")
+                }
+                val id = node.viewIdResourceName.orEmpty().lowercase(Locale.ROOT)
+                labelMatches || id.endsWith(":id/send") || id.endsWith(":id/send_button")
+            }
+            .mapNotNull(::clickableAncestor)
+            .distinctBy { it.hashCode() }
+            .map { control ->
+                val bounds = Rect().also(control::getBoundsInScreen)
+                control to kotlin.math.abs(bounds.centerY() - fieldBounds.centerY())
+            }
+            .filter { it.second <= 400 }
+            .sortedBy { it.second }
+            .toList()
+        Log.i(TAG, "Matching Send controls near draft: ${sendControls.size}")
+        val control = sendControls.firstOrNull()?.first
+            ?: error("I couldn't find Send beside the current draft. Open the chat and try again.")
+        if (!control.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            error("The app did not accept the Send tap. The draft is still there.")
+        }
+        draft = null
+        Log.i(TAG, "Confirmed Send tap accepted")
+        return "I tapped Send. Check the chat for delivery."
+    }
+
+    private fun requireCurrentDraft() {
+        val saved = draft ?: error("I have no recent JARVIS draft. Say type, then your message.")
+        val root = rootInActiveWindow ?: error("Open the chat before sending.")
+        if (root.packageName?.toString() != saved.packageName) {
+            draft = null
+            error("You changed apps. Type the message again in the current chat.")
+        }
+        val field = findWritableField(root) ?: error("I can't see the chat's text field.")
+        if (field.text?.toString() != saved.text) {
+            draft = null
+            error("The draft changed after typing. Say type, then the message again.")
+        }
+    }
+
+    private fun findWritableField(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val nodes = mutableListOf<AccessibilityNodeInfo>()
+        collectNodes(root, nodes)
+        val fields = nodes.filter { it.isVisibleToUser && it.isEnabled && it.isEditable && !it.isPassword }
+            .filterNot(::isSearchField)
+        return fields.firstOrNull { it.isFocused }
+            ?: fields.firstOrNull { node ->
+                val label = listOfNotNull(node.hintText, node.contentDescription)
+                    .joinToString(" ").lowercase(Locale.ROOT)
+                listOf("message", "reply", "type", "write").any(label::contains)
+            }
+            ?: fields.singleOrNull()
+    }
+
+    fun activateMediaControl(labels: List<String>): Boolean {
+        checkMainThread()
+        return labels.any(::activateMatchingLabel)
+    }
+
+    suspend fun openLastVisibleResult(): String = withContext(Dispatchers.Main.immediate) {
+        val (query, searchedPackage) = lastSearch
+            ?: error("Search for a video first, then say play the result.")
+        if (rootInActiveWindow?.packageName?.toString() != searchedPackage) {
+            lastSearch = null
+            error("The app changed. Search in the current app again.")
+        }
+        repeat(10) {
+            if (activateMatchingLabel(query)) return@withContext "Opened the result."
+            delay(200)
+        }
+        error("I found the search, but not a matching visible result. Say its title to open it.")
+    }
+
+    private fun isSearchField(node: AccessibilityNodeInfo): Boolean {
+        val label = listOfNotNull(node.hintText, node.contentDescription)
+            .joinToString(" ").lowercase(Locale.ROOT)
+        return label.contains("search") || label.contains("find")
     }
 
     private fun enterText(field: AccessibilityNodeInfo, value: String): Boolean {
@@ -135,16 +312,22 @@ class JarvisAccessibilityService : AccessibilityService() {
         val nodes = mutableListOf<AccessibilityNodeInfo>()
         collectNodes(root, nodes)
         val normalized = label.trim().lowercase(Locale.ROOT)
-        val candidates = nodes.asSequence()
-            .filter { node ->
-                if (!node.isVisibleToUser || !node.isEnabled || node.isEditable) return@filter false
+        val matches = nodes.asSequence()
+            .filter { it.isVisibleToUser && it.isEnabled && !it.isEditable }
+            .map { node ->
                 val labels = listOfNotNull(node.text?.toString(), node.contentDescription?.toString())
                     .map { it.trim().lowercase(Locale.ROOT) }
-                labels.any { it == normalized } || labels.any { it.contains(normalized) }
+                node to when {
+                    labels.any { it == normalized } -> 0
+                    labels.any { it.contains(normalized) } -> 1
+                    else -> 2
+                }
             }
-            .mapNotNull(::clickableAncestor)
+            .filter { it.second < 2 }
+            .sortedBy { it.second }
+            .mapNotNull { clickableAncestor(it.first) }
             .distinctBy { it.hashCode() }
-        return candidates.firstOrNull()?.performAction(AccessibilityNodeInfo.ACTION_CLICK) ?: false
+        return matches.firstOrNull()?.performAction(AccessibilityNodeInfo.ACTION_CLICK) ?: false
     }
 
     private fun clickableAncestor(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
