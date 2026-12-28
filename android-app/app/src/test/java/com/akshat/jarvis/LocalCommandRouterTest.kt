@@ -50,6 +50,26 @@ class LocalCommandRouterTest {
         assertEquals("I will reach late", sms?.query)
     }
 
+    @Test fun pageGesturesAndNamedTapUseExactIntents() {
+        assertEquals("UI_SCROLL_DOWN", LocalCommandRouter.route("scroll down")?.intent)
+        assertEquals("UI_SCROLL_UP", LocalCommandRouter.route("scroll back")?.intent)
+        assertEquals("UI_SWIPE_LEFT", LocalCommandRouter.route("swipe left")?.intent)
+        assertEquals("UI_SWIPE_RIGHT", LocalCommandRouter.route("swipe right")?.intent)
+        assertEquals("UI_SWIPE_LEFT", LocalCommandRouter.route("बाएं स्वाइप करो")?.intent)
+        assertEquals("UI_SWIPE_RIGHT", LocalCommandRouter.route("right swipe karo")?.intent)
+        val tap = LocalCommandRouter.route("tap on the Login button")
+        assertEquals("UI_ACTIVATE", tap?.intent)
+        assertEquals("login button", tap?.target)
+        assertEquals(
+            listOf("OPEN_APP", "UI_SWIPE_LEFT"),
+            LocalCommandRouter.routeSequence("Open Instagram and swipe left")?.map { it.intent },
+        )
+        assertEquals(
+            listOf("OPEN_APP", "UI_ACTIVATE"),
+            LocalCommandRouter.routeSequence("Open WhatsApp and tap on Search")?.map { it.intent },
+        )
+    }
+
     @Test fun dictatedMessageKeepsPunctuation() {
         val action = LocalCommandRouter.route("Type Hi, how are you?")
         assertEquals("UI_TYPE_TEXT", action?.intent)

@@ -23,8 +23,8 @@ Test on an unlocked phone with microphone permission. Enable JARVIS screen navig
 | 17 | Read my notifications | Recent items or access prompt; refuses on lock screen |
 | 18 | Show notifications | Notification shade opens |
 | 19 | Open Quick Settings | Quick Settings opens |
-| 20 | Scroll down | Visible list scrolls or explains no scroll target |
-| 21 | Scroll up | Visible list scrolls or explains no scroll target |
+| 20 | Scroll down | Current screen scrolls down or reports that the app rejected it |
+| 21 | Scroll up | Current screen scrolls up or reports that the app rejected it |
 | 22 | Go back | Android back action |
 | 23 | Go home | Android home screen |
 | 24 | Search for Rahul | Searches in current app or explains no search field |
@@ -65,6 +65,12 @@ Test on an unlocked phone with microphone permission. Enable JARVIS screen navig
 | 58 | Open messages | Messaging app opens |
 | 59 | Open calendar | Calendar app opens |
 | 60 | Set brightness to 50 percent | Display settings opens; user adjusts brightness manually |
+| 61 | Swipe left | Current page moves left or reports that the app rejected the gesture |
+| 62 | Swipe right | Current page moves right or reports that the app rejected the gesture |
+| 63 | Scroll back | Current page moves upward or reports that the app rejected the gesture |
+| 64 | Tap on Search | Taps the single visible Search control; reports if missing or ambiguous |
+| 65 | Tap on a duplicated label | Asks for a more specific name; does not choose one randomly |
+| 66 | Tap on Send | Refuses the sensitive control; use the draft confirmation flow |
 
 Also test portal tap and hold, Stop speaking, Pause listening, Stop assistant, typed command fallback, permission denial/retry, rotation, app switching, and service notification. System settings requests can be blocked by Android background launch rules; report the exact screen if that occurs.
 

@@ -1,18 +1,24 @@
 package com.akshat.jarvis
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
 import android.app.KeyguardManager
+import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import kotlin.coroutines.resume
 
 /**
  * User-enabled accessibility bridge for visible, explicitly requested navigation.
@@ -86,13 +92,91 @@ class JarvisAccessibilityService : AccessibilityService() {
             false
         }
 
-    fun scroll(forward: Boolean): Boolean {
-        checkMainThread()
-        val root = rootInActiveWindow ?: return false
-        return findScrollable(root)?.performAction(
-            if (forward) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
-            else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD,
-        ) ?: false
+    private enum class SwipeDirection { DOWN, UP, LEFT, RIGHT }
+
+    suspend fun scroll(forward: Boolean): Boolean =
+        performSwipe(if (forward) SwipeDirection.DOWN else SwipeDirection.UP)
+
+    suspend fun swipeHorizontal(left: Boolean): Boolean =
+        performSwipe(if (left) SwipeDirection.LEFT else SwipeDirection.RIGHT)
+
+    /** Prefer a directional accessibility action; gesture fallback stays inside a scrollable node. */
+    private suspend fun performSwipe(direction: SwipeDirection): Boolean = withContext(Dispatchers.Main.immediate) {
+        if (getSystemService(KeyguardManager::class.java).isDeviceLocked) return@withContext false
+        val root = rootInActiveWindow ?: return@withContext false
+        val packageName = root.packageName?.toString() ?: return@withContext false
+        val nodes = mutableListOf<AccessibilityNodeInfo>()
+        collectNodes(root, nodes)
+        val candidates = nodes.filter { it.isVisibleToUser && it.isEnabled && it.isScrollable }
+        val directionalAction = when (direction) {
+            SwipeDirection.DOWN -> AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_DOWN.id
+            SwipeDirection.UP -> AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_UP.id
+            SwipeDirection.LEFT -> AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT.id
+            SwipeDirection.RIGHT -> AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT.id
+        }
+        val preferred = candidates.firstOrNull { node ->
+            node.actionList.any { it.id == directionalAction }
+        }
+        val horizontal = direction == SwipeDirection.LEFT || direction == SwipeDirection.RIGHT
+        val node = preferred ?: candidates.firstOrNull { candidate ->
+            val bounds = Rect().also(candidate::getBoundsInScreen)
+            if (horizontal) bounds.width() > bounds.height() else bounds.height() > bounds.width()
+        } ?: root
+        if (rootInActiveWindow?.packageName?.toString() != packageName) return@withContext false
+        draft = null
+        if (preferred != null && node.performAction(directionalAction)) {
+            Log.i(TAG, "Directional scroll accepted by $packageName")
+            return@withContext true
+        }
+        val fallbackAction = if (direction == SwipeDirection.DOWN || direction == SwipeDirection.LEFT)
+            AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
+        if (node.isScrollable && node.performAction(fallbackAction)) {
+            Log.i(TAG, "Scroll action accepted by $packageName")
+            return@withContext true
+        }
+        val bounds = Rect().also(node::getBoundsInScreen)
+        if (bounds.width() < 160 || bounds.height() < 160) return@withContext false
+        val centerX = bounds.exactCenterX()
+        val centerY = bounds.exactCenterY()
+        val startX = when (direction) {
+            SwipeDirection.LEFT -> bounds.left + bounds.width() * 0.8f
+            SwipeDirection.RIGHT -> bounds.left + bounds.width() * 0.2f
+            else -> centerX
+        }
+        val endX = when (direction) {
+            SwipeDirection.LEFT -> bounds.left + bounds.width() * 0.2f
+            SwipeDirection.RIGHT -> bounds.left + bounds.width() * 0.8f
+            else -> centerX
+        }
+        val startY = when (direction) {
+            SwipeDirection.DOWN -> bounds.top + bounds.height() * 0.8f
+            SwipeDirection.UP -> bounds.top + bounds.height() * 0.2f
+            else -> centerY
+        }
+        val endY = when (direction) {
+            SwipeDirection.DOWN -> bounds.top + bounds.height() * 0.2f
+            SwipeDirection.UP -> bounds.top + bounds.height() * 0.8f
+            else -> centerY
+        }
+        val path = Path().apply { moveTo(startX, startY); lineTo(endX, endY) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 320))
+            .build()
+        val completed = withTimeoutOrNull(1800L) {
+            suspendCancellableCoroutine<Boolean> { continuation ->
+                val accepted = dispatchGesture(gesture, object : AccessibilityService.GestureResultCallback() {
+                    override fun onCompleted(gestureDescription: GestureDescription?) {
+                        if (continuation.isActive) continuation.resume(true)
+                    }
+                    override fun onCancelled(gestureDescription: GestureDescription?) {
+                        if (continuation.isActive) continuation.resume(false)
+                    }
+                }, Handler(Looper.getMainLooper()))
+                if (!accepted && continuation.isActive) continuation.resume(false)
+            }
+        } ?: false
+        if (completed) Log.i(TAG, "Bounded gesture accepted by $packageName")
+        completed
     }
 
     fun activateVisibleLabel(label: String): Boolean {
@@ -102,6 +186,57 @@ class JarvisAccessibilityService : AccessibilityService() {
             "That control can make a sensitive change and isn't available by voice."
         }
         return activateMatchingLabel(label)
+    }
+
+    fun tapNamedControl(label: String): String {
+        checkMainThread()
+        val target = label.trim()
+        require(target.isNotEmpty() && target.length <= 100) { "Name a short, visible control to tap." }
+        require(!isSensitiveControl(target)) {
+            "That control can make a sensitive change. Use its app directly for this action."
+        }
+        check(!getSystemService(KeyguardManager::class.java).isDeviceLocked) {
+            "Unlock the phone before tapping a control."
+        }
+        val root = rootInActiveWindow ?: error("I can't see the current screen. Enable screen navigation.")
+        val foregroundPackage = root.packageName?.toString()
+            ?: error("I can't identify the current app.")
+        val nodes = mutableListOf<AccessibilityNodeInfo>()
+        collectNodes(root, nodes)
+        val normalized = target.lowercase(Locale.ROOT)
+            .removeSuffix(" button").removeSuffix(" icon").trim()
+        val matches = nodes.asSequence()
+            .filter { it.isVisibleToUser && it.isEnabled && !it.isEditable && !it.isPassword }
+            .mapNotNull { node ->
+                val labels = listOfNotNull(node.text?.toString(), node.contentDescription?.toString())
+                    .map { it.trim().lowercase(Locale.ROOT) }
+                val rank = when {
+                    labels.any { it == normalized } -> 0
+                    labels.any { it.contains(normalized) } -> 1
+                    else -> return@mapNotNull null
+                }
+                val control = clickableAncestor(node) ?: return@mapNotNull null
+                val controlLabels = listOfNotNull(control.text?.toString(), control.contentDescription?.toString())
+                if (controlLabels.any(::isSensitiveControl)) return@mapNotNull null
+                control to rank
+            }
+            .toList()
+        val bestRank = matches.minOfOrNull { it.second }
+            ?: error("I couldn't find a tappable control named $target on this screen.")
+        val controls = matches.filter { it.second == bestRank }.map { it.first }
+            .distinctBy { it.hashCode() }
+        if (controls.size != 1) {
+            error("I found multiple controls matching $target. Say a more specific name.")
+        }
+        if (rootInActiveWindow?.packageName?.toString() != foregroundPackage) {
+            error("The app changed before I could tap. Try again.")
+        }
+        if (!controls.single().performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            error("The current app didn't accept the tap on $target.")
+        }
+        draft = null
+        Log.i(TAG, "Named control tap accepted by $foregroundPackage")
+        return "Tapped $target. Check the screen for the result."
     }
 
     suspend fun searchInCurrentApp(query: String): String = withContext(Dispatchers.Main.immediate) {

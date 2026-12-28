@@ -10,6 +10,17 @@ def test_media_actions():
 
 def test_reject_unknown(): assert route_command("delete everything").intent=="UNSUPPORTED"
 
+def test_screen_gestures_and_named_tap():
+    assert route_command("scroll down").intent == "UI_SCROLL_DOWN"
+    assert route_command("scroll back").intent == "UI_SCROLL_UP"
+    assert route_command("swipe left").intent == "UI_SWIPE_LEFT"
+    assert route_command("swipe right").intent == "UI_SWIPE_RIGHT"
+    tap = route_command("tap on the Login button")
+    assert tap.intent == "UI_ACTIVATE"
+    assert tap.parameters == {"target": "login button"}
+    assert route_command("tap on Send").intent == "UNSUPPORTED"
+
+
 def test_official_action_routing():
     assert route_command("set an alarm for 7:30 AM").parameters == {"query": "7:30 AM"}
     assert route_command("set a timer for 5 minutes").intent == "CREATE_TIMER"

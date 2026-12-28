@@ -14,7 +14,7 @@ object LocalCommandRouter {
     /** Only compose an app launch with one visible, reversible screen action. */
     fun routeSequence(utterance: String): List<LocalAction>? {
         val parts = utterance.trim().split(
-            Regex("\\s+(?:and\\s+then|then|and)\\s+(?=(?:search|find|look for|open (?:the )?chat|scroll|swipe|play|watch)\\b)", RegexOption.IGNORE_CASE),
+            Regex("\\s+(?:and\\s+then|then|and)\\s+(?=(?:search|find|look for|open (?:the )?chat|scroll|swipe|tap|click|play|watch)\\b)", RegexOption.IGNORE_CASE),
             limit = 2,
         )
         if (parts.size != 2) return null
@@ -22,6 +22,7 @@ object LocalCommandRouter {
         val second = route(parts[1]) ?: return null
         if (first.intent != "OPEN_APP" || second.intent !in setOf(
                 "UI_SEARCH", "UI_OPEN_CHAT", "UI_SCROLL_DOWN", "UI_SCROLL_UP",
+                "UI_SWIPE_LEFT", "UI_SWIPE_RIGHT", "UI_ACTIVATE",
                 "UI_PLAY_VIDEO_SEARCH", "UI_VIDEO_PLAY", "UI_VIDEO_PAUSE",
             )
         ) return null
@@ -43,7 +44,9 @@ object LocalCommandRouter {
         if (hindi in setOf("वापस जाओ", "पीछे जाओ")) return LocalAction("UI_BACK")
         if (hindi in setOf("होम स्क्रीन पर जाओ", "घर जाओ")) return LocalAction("UI_HOME")
         if (hindi in setOf("नीचे स्क्रॉल करो", "नीचे जाओ")) return LocalAction("UI_SCROLL_DOWN")
-        if (hindi in setOf("ऊपर स्क्रॉल करो", "ऊपर जाओ")) return LocalAction("UI_SCROLL_UP")
+        if (hindi in setOf("ऊपर स्क्रॉल करो", "ऊपर जाओ", "पीछे स्क्रॉल करो")) return LocalAction("UI_SCROLL_UP")
+        if (hindi in setOf("बाएं स्वाइप करो", "बाईं ओर स्वाइप करो")) return LocalAction("UI_SWIPE_LEFT")
+        if (hindi in setOf("दाएं स्वाइप करो", "दाईं ओर स्वाइप करो")) return LocalAction("UI_SWIPE_RIGHT")
 
         val spoken = utterance.trim()
             .replace(Regex("^(?:hey\\s+)?jarvis[\\s,:-]*", RegexOption.IGNORE_CASE), "")
@@ -57,7 +60,9 @@ object LocalCommandRouter {
         if (hinglish in setOf("battery kitni hai", "battery batao")) return LocalAction("BATTERY_STATUS")
         if (hinglish in setOf("peeche jao", "wapas jao")) return LocalAction("UI_BACK")
         if (hinglish in setOf("neeche scroll karo", "scroll neeche")) return LocalAction("UI_SCROLL_DOWN")
-        if (hinglish in setOf("upar scroll karo", "scroll upar")) return LocalAction("UI_SCROLL_UP")
+        if (hinglish in setOf("upar scroll karo", "scroll upar", "scroll wapas")) return LocalAction("UI_SCROLL_UP")
+        if (hinglish in setOf("left swipe karo", "baaye swipe karo")) return LocalAction("UI_SWIPE_LEFT")
+        if (hinglish in setOf("right swipe karo", "daaye swipe karo")) return LocalAction("UI_SWIPE_RIGHT")
         val dictated = Regex(
             "^(?:type|write|enter|dictate)(?:\\s+(?:this|the following|a message(?: saying)?|the message|message))?\\s+(.+)$",
             RegexOption.IGNORE_CASE,
@@ -180,8 +185,14 @@ object LocalCommandRouter {
         if (Regex("\\b(scroll|swipe) (?:the page )?down\\b").containsMatchIn(text)) {
             return LocalAction("UI_SCROLL_DOWN")
         }
-        if (Regex("\\b(scroll|swipe) (?:the page )?up\\b").containsMatchIn(text)) {
+        if (Regex("\\b(scroll|swipe) (?:the page )?(?:up|back|back up)\\b").containsMatchIn(text)) {
             return LocalAction("UI_SCROLL_UP")
+        }
+        if (Regex("\\b(?:swipe|scroll) (?:the page )?left\\b").containsMatchIn(text)) {
+            return LocalAction("UI_SWIPE_LEFT")
+        }
+        if (Regex("\\b(?:swipe|scroll) (?:the page )?right\\b").containsMatchIn(text)) {
+            return LocalAction("UI_SWIPE_RIGHT")
         }
 
         if (Regex("^(?:close|exit|leave|quit) (?:(?:the|this|my|current) )?(?:app|application|screen)(?: .*)?$").matches(text) ||
@@ -227,7 +238,7 @@ object LocalCommandRouter {
             return LocalAction("UI_SEARCH", query = search.groupValues[1].take(120))
         }
 
-        val tap = Regex("^(?:tap|click|press|select|choose) (?:the )?(.+)$").matchEntire(text)
+        val tap = Regex("^(?:tap|click|press|select|choose) (?:on )?(?:the )?(.+)$").matchEntire(text)
         if (tap != null) {
             return LocalAction("UI_ACTIVATE", target = tap.groupValues[1].take(100))
         }

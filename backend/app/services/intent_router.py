@@ -64,8 +64,12 @@ def route_command(text: str) -> CommandResponse | None:
         return _result("UI_BACK", text="Going back.")
     if re.search(r"\b(scroll|swipe)\s+(?:the page )?down\b", normalized):
         return _result("UI_SCROLL_DOWN", text="Scrolling down.")
-    if re.search(r"\b(scroll|swipe)\s+(?:the page )?up\b", normalized):
+    if re.search(r"\b(scroll|swipe)\s+(?:the page )?(?:up|back|back up)\b", normalized):
         return _result("UI_SCROLL_UP", text="Scrolling up.")
+    if re.search(r"\b(?:swipe|scroll)\s+(?:the page )?left\b", normalized):
+        return _result("UI_SWIPE_LEFT", text="Swiping left.")
+    if re.search(r"\b(?:swipe|scroll)\s+(?:the page )?right\b", normalized):
+        return _result("UI_SWIPE_RIGHT", text="Swiping right.")
 
     chat_match = re.fullmatch(
         r"(?:please )?(?:open|show|go to|view) (?:(?:the|a|my|any) )?"
@@ -95,7 +99,7 @@ def route_command(text: str) -> CommandResponse | None:
         return _result("UI_SEARCH", {"query": query[:120]}, f"Searching for {query}.")
 
     activation = re.fullmatch(
-        r"(?:please )?(?:tap|click|press|select|choose) (?:the )?(.+)",
+        r"(?:please )?(?:tap|click|press|select|choose) (?:on )?(?:the )?(.+)",
         normalized,
     )
     if activation:
