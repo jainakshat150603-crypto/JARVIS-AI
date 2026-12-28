@@ -19,6 +19,7 @@ import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -158,8 +159,10 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.forLanguageTag("en-IN"))
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1700L)
-                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
+                    if (next == Mode.WAKE) 1000L else 1700L)
+                putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,
+                    if (next == Mode.WAKE) 550L else 1000L)
             },
         )
     }
@@ -214,7 +217,7 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
                     Regex("^(?:hey\\s+)?(?:jarvis|javis)[\\s,:-]*", RegexOption.IGNORE_CASE),
                     "",
                 ).trim()
-                speakThen("Hey A K, what can I do for you?") {
+                speakThen(if (followUp.isBlank()) "Hey A K, what can I do for you?" else "Yes, A K.") {
                     mode = Mode.COMMAND
                     if (followUp.isNotBlank()) scope.launch { process(followUp) }
                     else listen(Mode.COMMAND)
@@ -255,11 +258,12 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
     private fun speakThen(text: String, after: () -> Unit) {
         lastSpokenResponse = text
         val id = "jarvis_" + System.nanoTime()
+        val completed = AtomicBoolean(false)
         val speechStartedAt = SystemClock.elapsedRealtime()
         tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) = Unit
             override fun onDone(utteranceId: String?) {
-                if (utteranceId == id) scope.launch(Dispatchers.Main) {
+                if (utteranceId == id && completed.compareAndSet(false, true)) scope.launch(Dispatchers.Main) {
                     android.util.Log.i("JARVIS_LATENCY", "tts_ms=${SystemClock.elapsedRealtime() - speechStartedAt}")
                     delay(700)
                     after()
@@ -267,15 +271,15 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
             }
             @Deprecated("Deprecated")
             override fun onError(utteranceId: String?) {
-                if (utteranceId == id) scope.launch(Dispatchers.Main) { after() }
+                if (utteranceId == id && completed.compareAndSet(false, true)) scope.launch(Dispatchers.Main) { after() }
             }
             override fun onError(utteranceId: String?, errorCode: Int) {
-                if (utteranceId == id) scope.launch(Dispatchers.Main) { after() }
+                if (utteranceId == id && completed.compareAndSet(false, true)) scope.launch(Dispatchers.Main) { after() }
             }
         })
         update(text)
         val speechResult = tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
-        if (speechResult != TextToSpeech.SUCCESS) after()
+        if (speechResult != TextToSpeech.SUCCESS && completed.compareAndSet(false, true)) after()
     }
 
     private fun clearCallFlow() {

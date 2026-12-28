@@ -32,6 +32,7 @@ object LocalCommandRouter {
         val spoken = utterance.trim()
             .replace(Regex("^(?:hey\\s+)?jarvis[\\s,:-]*", RegexOption.IGNORE_CASE), "")
             .replace(Regex("^please\\s+", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("^(?:can you|could you|would you|will you)\\s+", RegexOption.IGNORE_CASE), "")
             .trim()
         val dictated = Regex(
             "^(?:type|write|enter|dictate)(?:\\s+(?:this|the following|a message(?: saying)?|the message|message))?\\s+(.+)$",
@@ -45,6 +46,9 @@ object LocalCommandRouter {
             .trim()
         text = text.replace(Regex("^(?:hey )?jarvis\\s*"), "").trim()
         text = text.removePrefix("please ").trim()
+        text = text.replace(Regex("^(?:can you|could you|would you|will you)\\s+"), "")
+            .replace(Regex("\\s+(?:for me|please)$"), "")
+            .trim()
 
         if (text in setOf("repeat", "repeat that", "say that again", "what did you say")) {
             return LocalAction("VOICE_REPEAT")
