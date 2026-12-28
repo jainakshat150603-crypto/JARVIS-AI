@@ -51,6 +51,12 @@ class JarvisAccessibilityService : AccessibilityService() {
         return performGlobalAction(GLOBAL_ACTION_HOME)
     }
 
+    fun openRecentApps(): Boolean {
+        checkMainThread()
+        draft = null
+        return performGlobalAction(GLOBAL_ACTION_RECENTS)
+    }
+
     fun openNotifications(): Boolean {
         checkMainThread()
         return performGlobalAction(GLOBAL_ACTION_NOTIFICATIONS)

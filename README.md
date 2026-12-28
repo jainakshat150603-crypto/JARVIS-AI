@@ -25,24 +25,24 @@ Run backend tests from the project root:
 .\backend\.venv\Scripts\python.exe -m pytest .\backend\tests
 ```
 
-## Build the Wi-Fi Android APK
+## Build the Android APK
 
-The current app build is configured to call `http://192.168.137.1:5173`. Build it with Android SDK Platform 35 and JDK 17:
+The current app defaults to the deployed Render HTTPS backend. Android SDK Platform 35 and JDK 17 are required. To use a local hotspot backend, pass `-PJARVIS_API_BASE_URL=http://192.168.137.1:5173` during the build. The Android Studio Gradle Build tool handles the project's Unicode directory name.
 
 ```powershell
 cd .\android-app
 $env:JAVA_HOME = 'C:\Program Files\Eclipse Adoptium\jdk-17.0.21.10002-hotspot'
 $env:ANDROID_SDK_ROOT = 'C:\Users\akshat.jain\AppData\Local\Android\Sdk'
-& 'C:\Users\akshat.jain\Tools\gradle\gradle-8.9\bin\gradle.bat' :app:assembleDebug --no-daemon -PJARVIS_API_BASE_URL=http://192.168.137.1:5173
+& 'C:\Users\akshat.jain\Tools\gradle\gradle-8.9\bin\gradle.bat' :app:assembleDebug --no-daemon
 ```
 
 Install initially over USB:
 
 ```powershell
-adb install -r .\app\build\outputs\apk\debug\app-debug.apk
+adb install --no-streaming -r .\app\build\outputs\apk\debug\app-debug.apk
 ```
 
-Open JARVIS once and allow microphone and notifications. USB and `adb reverse` are not needed for network access after installation. Keep the phone connected to this Windows hotspot. If the phone or hotspot uses a different subnet, rebuild with `-PJARVIS_API_BASE_URL=http://<computer-address>:5173`.
+Open JARVIS once and grant microphone access. Contacts/Phone, screen navigation, and notification access are optional and requested or guided separately. With the default Render URL, USB and `adb reverse` are not needed after installation. For a local backend, connect the phone to the Windows hotspot and rebuild with `-PJARVIS_API_BASE_URL=http://<computer-address>:5173`.
 
 ## Deploy the backend to Render
 
@@ -58,4 +58,22 @@ cd .\android-app
 
 Check `https://YOUR-SERVICE.onrender.com/api/v1/health` before installing that APK. Render's free plan may spin down while idle and cause a delay on the first request; choose an always-on paid plan if uninterrupted response is required.
 
-The app uses ONNX Runtime, OkHttp, and Kotlin Coroutines. The wake-word model is `android-app/app/src/main/assets/wakewords/hey_jarvis.onnx`.
+The app uses ONNX Runtime, OkHttp, Kotlin Coroutines, Compose Material 3, and JUnit 4 for route tests. `hey_jarvis.onnx` is present in assets, but the live wake phrase currently uses Android SpeechRecognizer. The ONNX detector is not connected to the service because the training notebook's audio feature extraction is missing; feeding raw PCM into the model's `[1, 16, 96]` input would produce unreliable scores. Integrate the exact training preprocessing and validate on-device before enabling ONNX wake detection.
+
+## Current Android architecture and supported controls
+
+`JarvisVoiceService` owns listening, local routing, backend fallback, confirmation state, and TTS. `SafeCommandExecutor` keeps explicit phone and Accessibility actions. `tools/ToolRegistry.kt` registers official Android action handoffs with metadata, permission checks, and result messages. The notification listener reads up to three recent visible notifications only when enabled by the user and the phone is unlocked; it does not store or log message text. `MainActivity` shows an animated portal and brief status. Tap the portal to speak; hold it for language, permission setup, typed command fallback, and stop controls. The ongoing JARVIS notification also has a Stop action.
+
+Current commands include opening installed apps, calls with contact confirmation, contact search and contact-editor handoff, composing an SMS draft for one unambiguous contact, typing and confirmed sending through visible UI, app search/navigation, media and volume, battery and network status, flashlight after Camera permission, Clock handoffs for alarms and timers, the calendar event editor, map and web search, text sharing through the system chooser, camera/dialer/settings requests, and opt-in notification reading. Alarm, timer, calendar, and share actions open a system UI for review; JARVIS does not claim they were saved or sent. Speech recognition can be set to English, Hindi, or Hinglish by holding the portal; the offline router recognizes a small set of Hindi/Hinglish phrases. This is not full automatic language detection, and other Hindi requests depend on the backend. Wi-Fi and Bluetooth requests open system settings because direct switching is restricted. The app cannot bypass device lock, OTP, CAPTCHA, banking controls, or app-specific private screens. It does not yet implement direct SMS sending (SMS drafts require a tap in the messaging app), reminders, location sharing, photo search, screenshots, or persistent memory. See [MANUAL_TEST_CHECKLIST.md](android-app/MANUAL_TEST_CHECKLIST.md) for device verification.
+
+Run route tests from a short Windows path. The downloaded project folder contains an emoji that Windows batch Gradle wrapper paths cannot resolve reliably. A temporary drive mapping avoids that issue:
+
+```powershell
+subst J: "C:\Users\akshat.jain\Downloads\⬇️ Download JARVIS-AI-Starter\JARVIS-AI"
+Set-Location J:\android-app
+.\gradlew.bat :app:testDebugUnitTest --no-daemon
+Set-Location C:\
+subst J: /D
+```
+
+For app installation on the connected iQOO, use `adb install --no-streaming -r .\app\build\outputs\apk\debug\app-debug.apk` from `android-app`. The phone must show `device` (not `unauthorized`) in `adb devices`.

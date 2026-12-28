@@ -16,8 +16,8 @@ android {
         applicationId = "com.akshat.jarvis"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.2.0"
+        versionCode = 3
+        versionName = "1.3.0"
         buildConfigField("String", "JARVIS_API_BASE_URL", "\"$jarvisApiBaseUrl\"")
     }
 
@@ -39,4 +39,5 @@ dependencies {
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.19.2")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    testImplementation("junit:junit:4.13.2")
 }

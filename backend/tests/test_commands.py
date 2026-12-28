@@ -9,3 +9,11 @@ def test_media_actions():
     assert route_command("previous track").intent=="PREVIOUS_TRACK"
 
 def test_reject_unknown(): assert route_command("delete everything").intent=="UNSUPPORTED"
+
+def test_official_action_routing():
+    assert route_command("set an alarm for 7:30 AM").parameters == {"query": "7:30 AM"}
+    assert route_command("set a timer for 5 minutes").intent == "CREATE_TIMER"
+    assert route_command("find restaurants near me").intent == "SEARCH_NEARBY"
+    assert route_command("create calendar event called Team review").intent == "CREATE_CALENDAR_EVENT"
+    assert route_command("turn on flashlight").intent == "FLASHLIGHT_ON"
+    assert route_command("show recent apps").intent == "UI_RECENTS"

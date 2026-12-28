@@ -29,11 +29,35 @@ object LocalCommandRouter {
     }
 
     fun route(utterance: String): LocalAction? {
+        val hindi = utterance.trim()
+            .replace(Regex("^(?:हे\\s+)?जार्विस[\\s,]*"), "")
+            .trim()
+        val hindiApp = Regex("^(यूट्यूब|व्हाट्सएप|इंस्टाग्राम|क्रोम|स्पॉटिफाई)\\s+खोलो$")
+            .matchEntire(hindi)?.groupValues?.get(1)
+        if (hindiApp != null) {
+            val app = mapOf("यूट्यूब" to "YouTube", "व्हाट्सएप" to "WhatsApp",
+                "इंस्टाग्राम" to "Instagram", "क्रोम" to "Chrome", "स्पॉटिफाई" to "Spotify")
+            return LocalAction("OPEN_APP", appName = app.getValue(hindiApp))
+        }
+        if (hindi in setOf("बैटरी कितनी है", "बैटरी बताओ")) return LocalAction("BATTERY_STATUS")
+        if (hindi in setOf("वापस जाओ", "पीछे जाओ")) return LocalAction("UI_BACK")
+        if (hindi in setOf("होम स्क्रीन पर जाओ", "घर जाओ")) return LocalAction("UI_HOME")
+        if (hindi in setOf("नीचे स्क्रॉल करो", "नीचे जाओ")) return LocalAction("UI_SCROLL_DOWN")
+        if (hindi in setOf("ऊपर स्क्रॉल करो", "ऊपर जाओ")) return LocalAction("UI_SCROLL_UP")
+
         val spoken = utterance.trim()
             .replace(Regex("^(?:hey\\s+)?jarvis[\\s,:-]*", RegexOption.IGNORE_CASE), "")
             .replace(Regex("^please\\s+", RegexOption.IGNORE_CASE), "")
             .replace(Regex("^(?:can you|could you|would you|will you)\\s+", RegexOption.IGNORE_CASE), "")
             .trim()
+        val hinglish = spoken.lowercase(Locale.ROOT)
+        val hinglishApp = Regex("^(whatsapp|youtube|instagram|chrome|spotify) (?:kholo|open karo)$")
+            .matchEntire(hinglish)?.groupValues?.get(1)
+        if (hinglishApp != null) return LocalAction("OPEN_APP", appName = hinglishApp)
+        if (hinglish in setOf("battery kitni hai", "battery batao")) return LocalAction("BATTERY_STATUS")
+        if (hinglish in setOf("peeche jao", "wapas jao")) return LocalAction("UI_BACK")
+        if (hinglish in setOf("neeche scroll karo", "scroll neeche")) return LocalAction("UI_SCROLL_DOWN")
+        if (hinglish in setOf("upar scroll karo", "scroll upar")) return LocalAction("UI_SCROLL_UP")
         val dictated = Regex(
             "^(?:type|write|enter|dictate)(?:\\s+(?:this|the following|a message(?: saying)?|the message|message))?\\s+(.+)$",
             RegexOption.IGNORE_CASE,
@@ -56,6 +80,74 @@ object LocalCommandRouter {
         if (text in setOf("help", "what can you do", "what commands can i say", "show commands")) {
             return LocalAction("VOICE_HELP")
         }
+
+        val sms = Regex("^(?:message|text|send (?:an? )?(?:sms|message|text) to)\\s+(.+?)\\s+(?:that|saying)\\s+(.+)$", RegexOption.IGNORE_CASE)
+            .matchEntire(spoken)
+            ?: Regex("^send\\s+(.+?)\\s+(?:a )?(?:message|text)\\s+(?:that says|saying)\\s+(.+)$", RegexOption.IGNORE_CASE)
+                .matchEntire(spoken)
+        if (sms != null) return LocalAction("COMPOSE_SMS", target = sms.groupValues[1].trim().take(60),
+            query = sms.groupValues[2].trim().take(500))
+        val contactSearch = Regex("^(?:find|search for|look up) (?:contact )?(.+?)(?: in contacts)?$", RegexOption.IGNORE_CASE)
+            .matchEntire(spoken)?.groupValues?.get(1)?.trim()
+        if (contactSearch != null && spoken.contains("contact", ignoreCase = true))
+            return LocalAction("SEARCH_CONTACT", query = contactSearch.take(60))
+        val newContact = Regex("^(?:create|add|save) (?:a |new )?contact (?:named |called )?(.+)$", RegexOption.IGNORE_CASE)
+            .matchEntire(spoken)?.groupValues?.get(1)?.trim()
+        if (newContact != null) return LocalAction("CREATE_CONTACT", query = newContact.take(100))
+        if (Regex("^(?:set|change) (?:the )?brightness to \\d{1,3} ?percent$", RegexOption.IGNORE_CASE)
+                .matches(spoken)) return LocalAction("OPEN_DISPLAY_SETTINGS")
+        val alarmTime = Regex("^(?:set (?:an? )?alarm for|wake me up at)\\s+(\\d{1,2}(?::\\d{2})?\\s*(?:am|pm)?)$", RegexOption.IGNORE_CASE)
+            .matchEntire(spoken)?.groupValues?.get(1)
+        if (alarmTime != null) return LocalAction("SET_ALARM", query = alarmTime)
+        val timerLength = Regex("^(?:set|start|create) (?:a )?timer for\\s+(\\d{1,3}\\s*(?:seconds?|minutes?|hours?))$", RegexOption.IGNORE_CASE)
+            .matchEntire(spoken)?.groupValues?.get(1)
+        if (timerLength != null) return LocalAction("CREATE_TIMER", query = timerLength)
+        val calendarTitle = Regex("^(?:create|add|make) (?:a )?calendar event (?:called |named |for )?(.+)$", RegexOption.IGNORE_CASE)
+            .matchEntire(spoken)?.groupValues?.get(1)?.trim()
+        if (calendarTitle != null) return LocalAction("CREATE_CALENDAR_EVENT", query = calendarTitle.take(100))
+        val webQuery = Regex("^(?:search (?:the )?web for|google)\\s+(.+)$", RegexOption.IGNORE_CASE)
+            .matchEntire(spoken)?.groupValues?.get(1)?.trim()
+        if (webQuery != null) return LocalAction("SEARCH_WEB", query = webQuery.take(120))
+        val placeQuery = Regex("^(?:find|search for)\\s+(.+?)\\s+near(?:by| me)$", RegexOption.IGNORE_CASE)
+            .matchEntire(spoken)?.groupValues?.get(1)?.trim()
+        if (placeQuery != null) return LocalAction("SEARCH_NEARBY", query = placeQuery.take(100))
+        val shareText = Regex("^share (?:this )?text\\s+(.+)$", RegexOption.IGNORE_CASE)
+            .matchEntire(spoken)?.groupValues?.get(1)?.trim()
+        if (shareText != null) return LocalAction("SHARE_TEXT", query = shareText.take(500))
+
+        val systemAction = when (text) {
+            "battery", "battery level", "battery status", "how much battery is left" -> "BATTERY_STATUS"
+            "internet status", "check internet", "am i online", "check network" -> "NETWORK_STATUS"
+            "read notifications", "read my notifications", "what are my notifications" -> "READ_NOTIFICATIONS"
+            "open settings", "show settings" -> "OPEN_SETTINGS"
+            "open app settings", "open jarvis settings" -> "OPEN_APP_SETTINGS"
+            "open bluetooth settings", "turn on bluetooth", "turn off bluetooth" -> "OPEN_BLUETOOTH_SETTINGS"
+            "open wifi settings", "turn on wifi", "turn off wifi", "turn on wi fi", "turn off wi fi" -> "OPEN_WIFI_SETTINGS"
+            "open mobile network settings", "open network settings" -> "OPEN_MOBILE_SETTINGS"
+            "open dialer", "show dialer", "open phone dialer" -> "OPEN_DIALER"
+            "open camera", "launch camera" -> "OPEN_CAMERA"
+            "open gallery", "show gallery" -> "OPEN_GALLERY"
+            "show photos", "open photo picker" -> "OPEN_PHOTO_PICKER"
+            "open browser", "open the browser" -> "OPEN_BROWSER"
+            "open messages", "open messaging app" -> "OPEN_MESSAGES"
+            "open calendar", "show calendar" -> "OPEN_CALENDAR"
+            "open alarms", "show alarms" -> "OPEN_ALARMS"
+            "open maps", "show map", "open map" -> "OPEN_MAPS"
+            "show recent apps", "open recent apps", "show recents" -> "UI_RECENTS"
+            "turn on flashlight", "flashlight on", "turn on torch" -> "FLASHLIGHT_ON"
+            "turn off flashlight", "flashlight off", "turn off torch" -> "FLASHLIGHT_OFF"
+            "mute media", "mute music", "mute volume" -> "MUTE_MEDIA"
+            "unmute media", "unmute music", "unmute volume" -> "UNMUTE_MEDIA"
+            "increase ringtone volume", "turn up ringtone" -> "RINGTONE_VOLUME_UP"
+            "decrease ringtone volume", "turn down ringtone" -> "RINGTONE_VOLUME_DOWN"
+            "increase alarm volume", "turn up alarm volume" -> "ALARM_VOLUME_UP"
+            "decrease alarm volume", "turn down alarm volume" -> "ALARM_VOLUME_DOWN"
+            "device info", "phone information", "what phone is this" -> "DEVICE_INFO"
+            "open display settings", "change brightness", "set brightness" -> "OPEN_DISPLAY_SETTINGS"
+            "open do not disturb settings", "enable do not disturb", "disable do not disturb" -> "OPEN_DND_SETTINGS"
+            else -> null
+        }
+        if (systemAction != null) return LocalAction(systemAction)
 
         val call = Regex("^(?:call|dial|phone|ring) (?:(?:my|the) )?(?:contact )?(.+)$").matchEntire(text)
         if (call != null) return LocalAction("CALL_CONTACT", target = call.groupValues[1])

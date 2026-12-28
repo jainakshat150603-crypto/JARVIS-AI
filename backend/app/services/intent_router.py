@@ -13,6 +13,52 @@ def route_command(text: str) -> CommandResponse | None:
     normalized = re.sub(r"[^a-z0-9 ]", " ", text.lower())
     normalized = re.sub(r"\s+", " ", normalized).strip()
     normalized = re.sub(r"^(?:(?:hey )?jarvis)[ ,]*", "", normalized).strip()
+    spoken = re.sub(r"^(?:hey\s+)?jarvis[,\s]*", "", text.strip(), flags=re.I)
+    spoken = re.sub(r"^please\s+", "", spoken, flags=re.I)
+
+    alarm = re.fullmatch(
+        r"(?:set (?:an? )?alarm for|wake me up at)\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)",
+        spoken, flags=re.I,
+    )
+    if alarm:
+        return _result("SET_ALARM", {"query": alarm.group(1)}, "Opening the Clock app for your alarm.")
+    timer = re.fullmatch(
+        r"(?:set|start|create) (?:a )?timer for\s+(\d{1,3}\s*(?:seconds?|minutes?|hours?))",
+        spoken, flags=re.I,
+    )
+    if timer:
+        return _result("CREATE_TIMER", {"query": timer.group(1)}, "Opening the Clock app for your timer.")
+    event = re.fullmatch(
+        r"(?:create|add|make) (?:a )?calendar event (?:called |named |for )?(.+)",
+        spoken, flags=re.I,
+    )
+    if event:
+        return _result("CREATE_CALENDAR_EVENT", {"query": event.group(1)[:100]},
+                       "Opening the calendar event editor.")
+    web = re.fullmatch(r"(?:search (?:the )?web for|google)\s+(.+)", spoken, flags=re.I)
+    if web:
+        return _result("SEARCH_WEB", {"query": web.group(1)[:120]}, "Opening web search.")
+    nearby = re.fullmatch(r"(?:find|search for)\s+(.+?)\s+near(?:by| me)", spoken, flags=re.I)
+    if nearby:
+        return _result("SEARCH_NEARBY", {"query": nearby.group(1)[:100]}, "Opening map search.")
+    simple_actions = {
+        "show recent apps": "UI_RECENTS",
+        "open gallery": "OPEN_GALLERY",
+        "open browser": "OPEN_BROWSER",
+        "open messages": "OPEN_MESSAGES",
+        "open calendar": "OPEN_CALENDAR",
+        "show photos": "OPEN_PHOTO_PICKER",
+        "open alarms": "OPEN_ALARMS",
+        "open maps": "OPEN_MAPS",
+        "open photo picker": "OPEN_PHOTO_PICKER",
+        "turn on flashlight": "FLASHLIGHT_ON",
+        "turn off flashlight": "FLASHLIGHT_OFF",
+        "mute media": "MUTE_MEDIA",
+        "unmute media": "UNMUTE_MEDIA",
+        "device info": "DEVICE_INFO",
+    }
+    if normalized in simple_actions:
+        return _result(simple_actions[normalized], text="Okay.")
 
     if re.search(r"\b(go back|navigate back|back one page)\b", normalized):
         return _result("UI_BACK", text="Going back.")

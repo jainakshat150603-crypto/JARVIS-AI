@@ -2,6 +2,7 @@ package com.akshat.jarvis
 
 import android.app.*
 import android.content.Intent
+import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
@@ -11,6 +12,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import com.akshat.jarvis.commands.SafeCommandExecutor
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
 import okhttp3.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -22,6 +24,19 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
+    companion object {
+        const val ACTION_PUSH_TO_TALK = "com.akshat.jarvis.PUSH_TO_TALK"
+        const val ACTION_PAUSE = "com.akshat.jarvis.PAUSE"
+        const val ACTION_STOP_SPEAKING = "com.akshat.jarvis.STOP_SPEAKING"
+        const val ACTION_STOP_ASSISTANT = "com.akshat.jarvis.STOP_ASSISTANT"
+        const val ACTION_TEXT_COMMAND = "com.akshat.jarvis.TEXT_COMMAND"
+        const val ACTION_APPLY_LANGUAGE = "com.akshat.jarvis.APPLY_LANGUAGE"
+        const val EXTRA_TEXT_COMMAND = "text_command"
+        const val VOICE_PREFS = "jarvis_voice_settings"
+        const val LANGUAGE_KEY = "language"
+        val status = MutableStateFlow("Idle")
+    }
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var recognizer: SpeechRecognizer? = null
     private var tts: TextToSpeech? = null
@@ -71,7 +86,52 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
         listen(Mode.WAKE)
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_PUSH_TO_TALK -> {
+                tts?.stop()
+                recognizer?.destroy()
+                recognizer = null
+                recognitionBusy = false
+                listen(Mode.COMMAND)
+            }
+            ACTION_PAUSE -> {
+                recognizer?.destroy()
+                recognizer = null
+                recognitionBusy = false
+                mode = Mode.PAUSED
+                update("Paused. Tap the portal or say Jarvis continue.")
+            }
+            ACTION_STOP_SPEAKING -> {
+                tts?.stop()
+                recognizer?.destroy()
+                recognizer = null
+                recognitionBusy = false
+                listen(Mode.COMMAND)
+            }
+            ACTION_APPLY_LANGUAGE -> {
+                recognizer?.destroy()
+                recognizer = null
+                recognitionBusy = false
+                listen(mode)
+            }
+            ACTION_TEXT_COMMAND -> {
+                val text = intent.getStringExtra(EXTRA_TEXT_COMMAND)?.trim().orEmpty()
+                if (text.isNotBlank() && text.length <= 500) {
+                    recognizer?.destroy()
+                    recognizer = null
+                    recognitionBusy = false
+                    mode = Mode.COMMAND
+                    scope.launch { process(text) }
+                }
+            }
+            ACTION_STOP_ASSISTANT -> {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+        }
+        return START_STICKY
+    }
 
     private fun createChannel() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
@@ -79,13 +139,23 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
         )
     }
 
-    private fun notification(text: String) =
-        Notification.Builder(this, channel)
+    private fun notification(text: String): Notification {
+        val stopIntent = PendingIntent.getService(
+            this, 78,
+            Intent(this, JarvisVoiceService::class.java).setAction(ACTION_STOP_ASSISTANT),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return Notification.Builder(this, channel)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("JARVIS")
             .setContentText(text)
             .setOngoing(true)
+            .addAction(Notification.Action.Builder(
+                Icon.createWithResource(this, android.R.drawable.ic_media_pause),
+                "Stop JARVIS", stopIntent,
+            ).build())
             .build()
+    }
 
     private fun listen(next: Mode) {
         if (!scope.isActive || recognitionBusy) return
@@ -156,7 +226,8 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
         activeRecognizer.startListening(
             Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.forLanguageTag("en-IN"))
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE,
+                    if (selectedLanguage() == "hi") "hi-IN" else "en-IN")
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
@@ -186,7 +257,12 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun handle(raw: String) {
-        val text = raw.lowercase(Locale.US).replace(Regex("[^a-z0-9 ]"), " ").trim()
+        val text = raw.lowercase(Locale.ROOT)
+            .replace(Regex("[^\\p{L}\\p{N} ]"), " ")
+            .replace(Regex("\\s+"), " ").trim()
+        val wakeDetected = text.contains("hey jarvis") || text.contains("hey javis") ||
+            text.contains("हे जार्विस") || text.contains("हे जारविस") ||
+            text == "jarvis" || text == "जार्विस"
         if (text.isBlank()) {
             listen(mode)
             return
@@ -201,20 +277,20 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
             return
         }
         if (mode == Mode.SHUTDOWN) {
-            if (text.contains("hey jarvis") || text == "jarvis") {
+            if (wakeDetected) {
                 speakThen("Hey A K, what can I do for you?") { listen(Mode.COMMAND) }
             } else {
                 listen(Mode.SHUTDOWN)
             }
             return
         }
-        val wakeOnly = text in setOf("hey jarvis", "hey javis", "jarvis")
+        val wakeOnly = text in setOf("hey jarvis", "hey javis", "jarvis", "हे जार्विस", "हे जारविस", "जार्विस")
         if (mode == Mode.WAKE || wakeOnly) {
-            if (text.contains("hey jarvis") || text.contains("hey javis") || text == "jarvis") {
+            if (wakeDetected) {
                 clearCallFlow()
                 pendingSendUntil = 0L
                 val followUp = raw.replace(
-                    Regex("^(?:hey\\s+)?(?:jarvis|javis)[\\s,:-]*", RegexOption.IGNORE_CASE),
+                    Regex("^(?:(?:hey\\s+)?(?:jarvis|javis)|(?:हे\\s+)?जार्विस|(?:हे\\s+)?जारविस)[\\s,:-]*", RegexOption.IGNORE_CASE),
                     "",
                 ).trim()
                 speakThen(if (followUp.isBlank()) "Hey A K, what can I do for you?" else "Yes, A K.") {
@@ -249,14 +325,22 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
             return
         }
         val command = raw.replace(
-            Regex("^(?:(?:hey\\s+)?jarvis|hey\\s+javis)[\\s,:-]*", RegexOption.IGNORE_CASE),
+            Regex("^(?:(?:hey\\s+)?jarvis|hey\\s+javis|(?:हे\\s+)?जार्विस|(?:हे\\s+)?जारविस)[\\s,:-]*", RegexOption.IGNORE_CASE),
             "",
         ).trim()
         if (mode == Mode.COMMAND) scope.launch { process(command) } else listen(Mode.WAKE)
     }
 
+    private fun selectedLanguage(): String =
+        getSharedPreferences(VOICE_PREFS, MODE_PRIVATE).getString(LANGUAGE_KEY, "en") ?: "en"
+
     private fun speakThen(text: String, after: () -> Unit) {
         lastSpokenResponse = text
+        val speechLocale = if (text.any { it in '\u0900'..'\u097F' })
+            Locale.forLanguageTag("hi-IN") else Locale.forLanguageTag("en-IN")
+        if ((tts?.isLanguageAvailable(speechLocale) ?: -1) >= TextToSpeech.LANG_AVAILABLE) {
+            tts?.language = speechLocale
+        }
         val id = "jarvis_" + System.nanoTime()
         val completed = AtomicBoolean(false)
         val speechStartedAt = SystemClock.elapsedRealtime()
@@ -455,7 +539,7 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
             return
         }
         if (local?.intent == "VOICE_HELP") {
-            speakThen("You can open apps, search and navigate on screen, control music and video, dictate text, and call a contact after confirmation. Say Jarvis stop to pause.") {
+            speakThen("I can open apps, search screens and maps, set up alarms and timers, control music and flashlight, dictate text, and call after confirmation. Say Jarvis stop to pause.") {
                 listen(Mode.COMMAND)
             }
             return
@@ -488,6 +572,7 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
         val call = withContext(Dispatchers.IO) {
             try {
                 val body = JSONObject().put("text", text)
+                    .put("language", if (selectedLanguage() == "hi") "hi-IN" else "en-IN")
                     .toString().toRequestBody("application/json".toMediaType())
                 http.newCall(
                     Request.Builder()
@@ -550,6 +635,7 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun update(text: String) {
+        status.value = text
         getSystemService(NotificationManager::class.java).notify(77, notification(text))
     }
 
@@ -565,6 +651,7 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        status.value = "Stopped"
         recognizer?.destroy()
         tts?.stop()
         tts?.shutdown()

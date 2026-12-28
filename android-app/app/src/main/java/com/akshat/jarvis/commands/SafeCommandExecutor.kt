@@ -10,12 +10,15 @@ import android.util.Log
 import android.view.KeyEvent
 import com.akshat.jarvis.JarvisAccessibilityService
 import com.akshat.jarvis.MainActivity
+import com.akshat.jarvis.tools.ToolRegistry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.Normalizer
 import java.util.Locale
 
 class SafeCommandExecutor(private val context: Context) {
+    private val toolRegistry = ToolRegistry(context)
+
     suspend fun execute(
         intentName: String,
         appName: String? = null,
@@ -27,6 +30,7 @@ class SafeCommandExecutor(private val context: Context) {
                 "OPEN_APP" -> openInstalledApp(appName)
                 "UI_BACK" -> accessibility().goBack().result("Went back.")
                 "UI_HOME" -> accessibility().goHome().result("Returned to Home. The app may still be running.")
+                "UI_RECENTS" -> accessibility().openRecentApps().result("Opened recent apps.")
                 "UI_NOTIFICATIONS" -> accessibility().openNotifications().result("Opened notifications.")
                 "UI_QUICK_SETTINGS" -> accessibility().openQuickSettings().result("Opened Quick Settings.")
                 "UI_LOCK_SCREEN" -> accessibility().lockScreen().result("Phone locked. Unlock with the device's PIN or biometrics.")
@@ -57,7 +61,11 @@ class SafeCommandExecutor(private val context: Context) {
                 "PLAY_MEDIA", "PAUSE_MEDIA", "NEXT_TRACK", "PREVIOUS_TRACK" -> sendMediaKey(intentName)
                 "VOLUME_UP" -> adjustVolume(AudioManager.ADJUST_RAISE, "Volume raised.")
                 "VOLUME_DOWN" -> adjustVolume(AudioManager.ADJUST_LOWER, "Volume lowered.")
-                else -> error("Unsupported action.")
+                else -> toolRegistry.execute(intentName, mapOf(
+                    "app_name" to appName, "target" to target, "query" to query,
+                )).let { result ->
+                    if (result.success) result.message else error(result.message)
+                }
             }
             Result.success(response)
         } catch (error: Exception) {
@@ -102,7 +110,7 @@ class SafeCommandExecutor(private val context: Context) {
         launch.send(context, 0, null, null, null, null, senderOptions.toBundle())
         val bridge = JarvisAccessibilityService.current()
         if (bridge == null) {
-            return "Launch requested for ${match.loadLabel(context.packageManager)}. Open JARVIS and enable screen navigation to control apps."
+            return "Launch requested for ${match.loadLabel(context.packageManager)}. Hold the JARVIS portal to enable screen navigation for app control."
         }
         val opened = bridge.waitForForegroundPackage(match.activityInfo.packageName)
         if (!opened) error("Android did not open $name. Keep the phone unlocked and try again.")
@@ -173,7 +181,7 @@ class SafeCommandExecutor(private val context: Context) {
     }
 
     private fun accessibility() = JarvisAccessibilityService.current()
-        ?: error("Screen navigation is off. Open JARVIS and tap Enable screen navigation.")
+        ?: error("Screen navigation is off. Open JARVIS and hold the portal to enable it.")
 
     private fun mediaControlOrKey(labels: List<String>, mediaIntent: String): String {
         if (JarvisAccessibilityService.current()?.activateMediaControl(labels) == true) {
@@ -203,7 +211,7 @@ class SafeCommandExecutor(private val context: Context) {
     }
 
     private fun Boolean.result(success: String): String =
-        if (this) success else "I couldn't find an available screen control for that."
+        if (this) success else error("I couldn't find an available screen control for that.")
 
     private companion object {
         const val TAG = "JARVIS_ACTION"
