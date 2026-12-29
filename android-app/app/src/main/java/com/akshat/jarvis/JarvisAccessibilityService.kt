@@ -1,6 +1,7 @@
 package com.akshat.jarvis
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.GestureDescription
 import android.app.KeyguardManager
 import android.graphics.Path
@@ -94,14 +95,21 @@ class JarvisAccessibilityService : AccessibilityService() {
 
     private enum class SwipeDirection { DOWN, UP, LEFT, RIGHT }
 
+    /** Scroll names describe content movement. Swipe names describe finger movement. */
     suspend fun scroll(forward: Boolean): Boolean =
-        performSwipe(if (forward) SwipeDirection.DOWN else SwipeDirection.UP)
+        performSwipe(if (forward) SwipeDirection.DOWN else SwipeDirection.UP, preferScrollAction = true)
 
     suspend fun swipeHorizontal(left: Boolean): Boolean =
-        performSwipe(if (left) SwipeDirection.LEFT else SwipeDirection.RIGHT)
+        performSwipe(if (left) SwipeDirection.LEFT else SwipeDirection.RIGHT, preferScrollAction = false)
 
-    /** Prefer a directional accessibility action; gesture fallback stays inside a scrollable node. */
-    private suspend fun performSwipe(direction: SwipeDirection): Boolean = withContext(Dispatchers.Main.immediate) {
+    suspend fun swipeVertical(up: Boolean): Boolean =
+        performSwipe(if (up) SwipeDirection.UP else SwipeDirection.DOWN, preferScrollAction = false)
+
+    /** Use a direct touch gesture for "swipe"; a scroll action is preferred for "scroll". */
+    private suspend fun performSwipe(
+        direction: SwipeDirection,
+        preferScrollAction: Boolean,
+    ): Boolean = withContext(Dispatchers.Main.immediate) {
         if (getSystemService(KeyguardManager::class.java).isDeviceLocked) return@withContext false
         val root = rootInActiveWindow ?: return@withContext false
         val packageName = root.packageName?.toString() ?: return@withContext false
@@ -114,14 +122,16 @@ class JarvisAccessibilityService : AccessibilityService() {
             SwipeDirection.LEFT -> AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_LEFT.id
             SwipeDirection.RIGHT -> AccessibilityNodeInfo.AccessibilityAction.ACTION_SCROLL_RIGHT.id
         }
-        val preferred = candidates.firstOrNull { node ->
+        val preferred = if (preferScrollAction) candidates.firstOrNull { node ->
             node.actionList.any { it.id == directionalAction }
-        }
+        } else null
         val horizontal = direction == SwipeDirection.LEFT || direction == SwipeDirection.RIGHT
-        val node = preferred ?: candidates.firstOrNull { candidate ->
-            val bounds = Rect().also(candidate::getBoundsInScreen)
-            if (horizontal) bounds.width() > bounds.height() else bounds.height() > bounds.width()
-        } ?: root
+        val node = if (preferScrollAction) {
+            preferred ?: candidates.firstOrNull { candidate ->
+                val bounds = Rect().also(candidate::getBoundsInScreen)
+                if (horizontal) bounds.width() > bounds.height() else bounds.height() > bounds.width()
+            } ?: root
+        } else root
         if (rootInActiveWindow?.packageName?.toString() != packageName) return@withContext false
         draft = null
         if (preferred != null && node.performAction(directionalAction)) {
@@ -130,7 +140,7 @@ class JarvisAccessibilityService : AccessibilityService() {
         }
         val fallbackAction = if (direction == SwipeDirection.DOWN || direction == SwipeDirection.LEFT)
             AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
-        if (node.isScrollable && node.performAction(fallbackAction)) {
+        if (preferScrollAction && node.isScrollable && node.performAction(fallbackAction)) {
             Log.i(TAG, "Scroll action accepted by $packageName")
             return@withContext true
         }
@@ -158,11 +168,14 @@ class JarvisAccessibilityService : AccessibilityService() {
             SwipeDirection.UP -> bounds.top + bounds.height() * 0.8f
             else -> centerY
         }
+        check(((serviceInfo?.capabilities ?: 0) and AccessibilityServiceInfo.CAPABILITY_CAN_PERFORM_GESTURES) != 0) {
+            "Android has not enabled swipe gestures for JARVIS. Turn screen navigation off and on in Accessibility settings."
+        }
         val path = Path().apply { moveTo(startX, startY); lineTo(endX, endY) }
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, 320))
             .build()
-        val completed = withTimeoutOrNull(1800L) {
+        val completed = withTimeoutOrNull(3000L) {
             suspendCancellableCoroutine<Boolean> { continuation ->
                 val accepted = dispatchGesture(gesture, object : AccessibilityService.GestureResultCallback() {
                     override fun onCompleted(gestureDescription: GestureDescription?) {

@@ -450,25 +450,27 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
 
     private suspend fun handlePendingCall(utterance: String): Boolean {
         if (callDeadline == 0L) return false
+        if (SystemClock.elapsedRealtime() > callDeadline) {
+            clearCallFlow()
+            speakThen("Call confirmation expired. Say the contact name again.") { listen(Mode.COMMAND) }
+            return true
+        }
+        val decision = VoiceConfirmation.forCall(utterance)
         val response = utterance.lowercase(Locale.ROOT)
             .replace(Regex("[^a-z0-9 ]"), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
-        val expired = SystemClock.elapsedRealtime() > callDeadline
-        if (response in setOf("cancel", "no", "do not call", "dont call", "cancel call")) {
+            .removePrefix("jarvis ")
+        if (decision == ConfirmationDecision.CANCEL) {
             clearCallFlow()
             speakThen("Okay, I will not call.") { listen(Mode.COMMAND) }
             return true
         }
         val selected = chosenCall
-        if (selected != null && response in setOf("yes", "confirm", "confirm call", "yes call", "yes call now")) {
+        if (selected != null && decision == ConfirmationDecision.CONFIRM) {
             clearCallFlow()
-            val answer = if (expired) {
-                "Call confirmation expired. Say the contact name again."
-            } else {
-                runCatching { calls.placeConfirmedCall(selected) }.getOrElse {
-                    it.message ?: "I couldn't place that call."
-                }
+            val answer = runCatching { calls.placeConfirmedCall(selected) }.getOrElse {
+                it.message ?: "I couldn't place that call."
             }
             speakThen(answer) { listen(Mode.COMMAND) }
             return true
@@ -478,20 +480,19 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
             if (index != null) {
                 val contact = callChoices[index]
                 clearCallFlow()
-                if (expired) {
-                    speakThen("Contact selection expired. Say the name again.") { listen(Mode.COMMAND) }
-                } else {
-                    chosenCall = contact
-                    callDeadline = SystemClock.elapsedRealtime() + 30_000L
-                    speakThen("Call ${contact.name}, number ending ${contact.lastFour}? Say confirm call or cancel.") {
-                        listen(Mode.COMMAND)
-                    }
+                chosenCall = contact
+                callDeadline = SystemClock.elapsedRealtime() + 45_000L
+                speakThen("Call ${contact.name}, number ending ${contact.lastFour}? Say confirm call or cancel.") {
+                    listen(Mode.COMMAND)
                 }
                 return true
             }
         }
-        clearCallFlow()
-        return false
+        speakThen(
+            if (selected == null) "Please select an option number or say cancel."
+            else "I didn't catch your choice. Say confirm call or cancel.",
+        ) { listen(Mode.COMMAND) }
+        return true
     }
 
     private suspend fun startContactCall(name: String) {
@@ -511,7 +512,7 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
             matches.size == 1 -> {
                 val contact = matches.first()
                 chosenCall = contact
-                callDeadline = SystemClock.elapsedRealtime() + 30_000L
+                callDeadline = SystemClock.elapsedRealtime() + 45_000L
                 speakThen("I found ${contact.name}, number ending ${contact.lastFour}. Say confirm call or cancel.") {
                     listen(Mode.COMMAND)
                 }
@@ -547,31 +548,32 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
         }
         if (handlePendingCall(text)) return
         if (pendingSendUntil != 0L) {
-            val isValid = SystemClock.elapsedRealtime() <= pendingSendUntil
-            pendingSendUntil = 0L
-            val response = text.lowercase(Locale.ROOT)
-                .replace(Regex("[^a-z0-9 ]"), " ")
-                .replace(Regex("\\s+"), " ")
-                .trim()
-            when {
-                response in setOf("cancel", "no", "do not send", "dont send", "cancel send") -> {
+            if (SystemClock.elapsedRealtime() > pendingSendUntil) {
+                pendingSendUntil = 0L
+                speakThen("Send confirmation expired. Say send the message again.") { listen(Mode.COMMAND) }
+                return
+            }
+            when (VoiceConfirmation.forSend(text)) {
+                ConfirmationDecision.CANCEL -> {
+                    pendingSendUntil = 0L
                     speakThen("Okay, I will not send it.") { listen(Mode.COMMAND) }
-                    return
                 }
-                response in setOf("yes", "yes please", "confirm", "confirm send", "confirm to send", "yes send", "yes send it", "yes please send", "send it now") -> {
-                    android.util.Log.i("JARVIS_SEND", "Voice send confirmation received; valid=$isValid")
-                    val answer = if (isValid) {
-                        executor.sendConfirmedDraft().fold(
-                            onSuccess = { it },
-                            onFailure = { it.message ?: "I couldn't send the draft." },
-                        )
-                    } else {
-                        "Confirmation expired. Say send the message again."
-                    }
+                ConfirmationDecision.CONFIRM -> {
+                    pendingSendUntil = 0L
+                    android.util.Log.i("JARVIS_SEND", "Explicit voice send confirmation received")
+                    val answer = executor.sendConfirmedDraft().fold(
+                        onSuccess = { it },
+                        onFailure = { it.message ?: "I couldn't send the draft." },
+                    )
                     speakThen(answer) { listen(Mode.COMMAND) }
-                    return
+                }
+                ConfirmationDecision.UNCLEAR -> {
+                    speakThen("I didn't catch your choice. Say confirm send or cancel.") {
+                        listen(Mode.COMMAND)
+                    }
                 }
             }
+            return
         }
         val sequence = LocalCommandRouter.routeSequence(text)
         if (sequence != null) {
@@ -614,7 +616,7 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
             )
             android.util.Log.i("JARVIS_LATENCY", "local_action=${local.intent} ms=${SystemClock.elapsedRealtime() - actionStartedAt}")
             if (local.intent == "UI_REQUEST_SEND" && result.isSuccess) {
-                pendingSendUntil = SystemClock.elapsedRealtime() + 30_000L
+                pendingSendUntil = SystemClock.elapsedRealtime() + 45_000L
                 android.util.Log.i("JARVIS_SEND", "Voice send confirmation armed")
             }
             val answer = result.fold(

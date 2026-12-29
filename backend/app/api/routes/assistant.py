@@ -12,6 +12,7 @@ router = APIRouter(prefix="/assistant", tags=["assistant"])
 SAFE_INTENTS = {
     "OPEN_APP", "PLAY_MEDIA", "PAUSE_MEDIA", "NEXT_TRACK", "PREVIOUS_TRACK",
     "UI_BACK", "UI_SCROLL_DOWN", "UI_SCROLL_UP", "UI_SWIPE_LEFT", "UI_SWIPE_RIGHT",
+    "UI_SWIPE_UP", "UI_SWIPE_DOWN", "READ_NOTIFICATIONS",
     "UI_ACTIVATE", "UI_SEARCH",
     "UI_OPEN_CHAT", "UI_RECENTS", "OPEN_PHOTO_PICKER", "OPEN_ALARMS", "OPEN_MAPS",
     "OPEN_BROWSER", "OPEN_MESSAGES", "OPEN_CALENDAR", "OPEN_GALLERY",
@@ -54,6 +55,7 @@ async def command(payload: CommandRequest) -> CommandResponse:
         "Return one JSON object with intent, app_name, target, query, response_text. "
         "Allowed intents: OPEN_APP, PLAY_MEDIA, PAUSE_MEDIA, NEXT_TRACK, PREVIOUS_TRACK, "
         "UI_BACK, UI_SCROLL_DOWN, UI_SCROLL_UP, UI_SWIPE_LEFT, UI_SWIPE_RIGHT, "
+        "UI_SWIPE_UP, UI_SWIPE_DOWN, READ_NOTIFICATIONS, "
         "UI_ACTIVATE, UI_SEARCH, UI_OPEN_CHAT, UI_RECENTS, "
         "OPEN_PHOTO_PICKER, OPEN_ALARMS, OPEN_MAPS, OPEN_BROWSER, OPEN_MESSAGES, "
         "OPEN_CALENDAR, OPEN_GALLERY, SET_ALARM, CREATE_TIMER, "
@@ -62,6 +64,7 @@ async def command(payload: CommandRequest) -> CommandResponse:
         "OPEN_SETTINGS, OPEN_DISPLAY_SETTINGS, OPEN_BLUETOOTH_SETTINGS, OPEN_WIFI_SETTINGS, "
         "OPEN_DIALER, OPEN_CAMERA, CHAT, UNSUPPORTED. "
         "Use CHAT for questions or general conversation, with a brief answer in response_text. "
+        "Use READ_NOTIFICATIONS for questions about current updates in the notification bar. "
         "OPEN_APP app_name must be only the installed app's visible name. "
         "UI_OPEN_CHAT target is only the person's/chat name. UI_SEARCH query is only the text "
         "to search for in the current app. UI_ACTIVATE target is the exact visible, harmless "

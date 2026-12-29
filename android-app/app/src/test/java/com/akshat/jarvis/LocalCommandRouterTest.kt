@@ -10,6 +10,8 @@ class LocalCommandRouterTest {
         assertEquals("NETWORK_STATUS", LocalCommandRouter.route("Check internet")?.intent)
         assertEquals("OPEN_WIFI_SETTINGS", LocalCommandRouter.route("Turn off Wi-Fi")?.intent)
         assertEquals("READ_NOTIFICATIONS", LocalCommandRouter.route("Read my notifications")?.intent)
+        assertEquals("READ_NOTIFICATIONS", LocalCommandRouter.route("Is there any update for me?")?.intent)
+        assertEquals("READ_NOTIFICATIONS", LocalCommandRouter.route("मेरे लिए कोई अपडेट है")?.intent)
     }
 
     @Test fun politeAppCommandKeepsAppName() {
@@ -55,11 +57,17 @@ class LocalCommandRouterTest {
         assertEquals("UI_SCROLL_UP", LocalCommandRouter.route("scroll back")?.intent)
         assertEquals("UI_SWIPE_LEFT", LocalCommandRouter.route("swipe left")?.intent)
         assertEquals("UI_SWIPE_RIGHT", LocalCommandRouter.route("swipe right")?.intent)
+        assertEquals("UI_SWIPE_UP", LocalCommandRouter.route("swipe up")?.intent)
+        assertEquals("UI_SWIPE_DOWN", LocalCommandRouter.route("swipe down")?.intent)
+        assertEquals("UI_SWIPE_LEFT", LocalCommandRouter.route("swipe to the left")?.intent)
+        assertEquals("UI_SWIPE_RIGHT", LocalCommandRouter.route("slide the screen to the right")?.intent)
         assertEquals("UI_SWIPE_LEFT", LocalCommandRouter.route("बाएं स्वाइप करो")?.intent)
         assertEquals("UI_SWIPE_RIGHT", LocalCommandRouter.route("right swipe karo")?.intent)
         val tap = LocalCommandRouter.route("tap on the Login button")
         assertEquals("UI_ACTIVATE", tap?.intent)
         assertEquals("login button", tap?.target)
+        assertEquals("UI_REQUEST_SEND", LocalCommandRouter.route("tap on Send")?.intent)
+        assertEquals("UI_REQUEST_SEND", LocalCommandRouter.route("send the message")?.intent)
         assertEquals(
             listOf("OPEN_APP", "UI_SWIPE_LEFT"),
             LocalCommandRouter.routeSequence("Open Instagram and swipe left")?.map { it.intent },

@@ -43,6 +43,10 @@ def route_command(text: str) -> CommandResponse | None:
         return _result("SEARCH_NEARBY", {"query": nearby.group(1)[:100]}, "Opening map search.")
     simple_actions = {
         "show recent apps": "UI_RECENTS",
+        "is there any update for me": "READ_NOTIFICATIONS",
+        "any updates for me": "READ_NOTIFICATIONS",
+        "do i have any updates": "READ_NOTIFICATIONS",
+        "read my notifications": "READ_NOTIFICATIONS",
         "open gallery": "OPEN_GALLERY",
         "open browser": "OPEN_BROWSER",
         "open messages": "OPEN_MESSAGES",
@@ -62,13 +66,20 @@ def route_command(text: str) -> CommandResponse | None:
 
     if re.search(r"\b(go back|navigate back|back one page)\b", normalized):
         return _result("UI_BACK", text="Going back.")
-    if re.search(r"\b(scroll|swipe)\s+(?:the page )?down\b", normalized):
+    if re.search(r"\bscroll\s+(?:the page )?down\b", normalized):
         return _result("UI_SCROLL_DOWN", text="Scrolling down.")
-    if re.search(r"\b(scroll|swipe)\s+(?:the page )?(?:up|back|back up)\b", normalized):
+    if re.search(r"\bscroll\s+(?:the page )?(?:up|back|back up)\b", normalized):
         return _result("UI_SCROLL_UP", text="Scrolling up.")
-    if re.search(r"\b(?:swipe|scroll)\s+(?:the page )?left\b", normalized):
+    swipe = re.search(
+        r"\b(?:swipe|slide)\s+(?:the (?:page|screen) )?(?:to (?:the )?)?(left|right|up|down)\b",
+        normalized,
+    )
+    if swipe:
+        direction = swipe.group(1).upper()
+        return _result(f"UI_SWIPE_{direction}", text=f"Swiping {direction.lower()}.")
+    if re.search(r"\bscroll\s+(?:the page )?left\b", normalized):
         return _result("UI_SWIPE_LEFT", text="Swiping left.")
-    if re.search(r"\b(?:swipe|scroll)\s+(?:the page )?right\b", normalized):
+    if re.search(r"\bscroll\s+(?:the page )?right\b", normalized):
         return _result("UI_SWIPE_RIGHT", text="Swiping right.")
 
     chat_match = re.fullmatch(

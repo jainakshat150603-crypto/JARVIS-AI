@@ -15,6 +15,10 @@ def test_screen_gestures_and_named_tap():
     assert route_command("scroll back").intent == "UI_SCROLL_UP"
     assert route_command("swipe left").intent == "UI_SWIPE_LEFT"
     assert route_command("swipe right").intent == "UI_SWIPE_RIGHT"
+    assert route_command("swipe up").intent == "UI_SWIPE_UP"
+    assert route_command("swipe down").intent == "UI_SWIPE_DOWN"
+    assert route_command("swipe to the left").intent == "UI_SWIPE_LEFT"
+    assert route_command("is there any update for me").intent == "READ_NOTIFICATIONS"
     tap = route_command("tap on the Login button")
     assert tap.intent == "UI_ACTIVATE"
     assert tap.parameters == {"target": "login button"}

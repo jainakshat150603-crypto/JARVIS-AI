@@ -14,7 +14,7 @@ object LocalCommandRouter {
     /** Only compose an app launch with one visible, reversible screen action. */
     fun routeSequence(utterance: String): List<LocalAction>? {
         val parts = utterance.trim().split(
-            Regex("\\s+(?:and\\s+then|then|and)\\s+(?=(?:search|find|look for|open (?:the )?chat|scroll|swipe|tap|click|play|watch)\\b)", RegexOption.IGNORE_CASE),
+            Regex("\\s+(?:and\\s+then|then|and)\\s+(?=(?:search|find|look for|open (?:the )?chat|scroll|swipe|slide|tap|click|play|watch)\\b)", RegexOption.IGNORE_CASE),
             limit = 2,
         )
         if (parts.size != 2) return null
@@ -22,7 +22,7 @@ object LocalCommandRouter {
         val second = route(parts[1]) ?: return null
         if (first.intent != "OPEN_APP" || second.intent !in setOf(
                 "UI_SEARCH", "UI_OPEN_CHAT", "UI_SCROLL_DOWN", "UI_SCROLL_UP",
-                "UI_SWIPE_LEFT", "UI_SWIPE_RIGHT", "UI_ACTIVATE",
+                "UI_SWIPE_LEFT", "UI_SWIPE_RIGHT", "UI_SWIPE_UP", "UI_SWIPE_DOWN", "UI_ACTIVATE",
                 "UI_PLAY_VIDEO_SEARCH", "UI_VIDEO_PLAY", "UI_VIDEO_PAUSE",
             )
         ) return null
@@ -41,12 +41,15 @@ object LocalCommandRouter {
             return LocalAction("OPEN_APP", appName = app.getValue(hindiApp))
         }
         if (hindi in setOf("बैटरी कितनी है", "बैटरी बताओ")) return LocalAction("BATTERY_STATUS")
+        if (hindi in setOf("मेरे लिए कोई अपडेट है", "मेरी नोटिफिकेशन बताओ")) return LocalAction("READ_NOTIFICATIONS")
         if (hindi in setOf("वापस जाओ", "पीछे जाओ")) return LocalAction("UI_BACK")
         if (hindi in setOf("होम स्क्रीन पर जाओ", "घर जाओ")) return LocalAction("UI_HOME")
         if (hindi in setOf("नीचे स्क्रॉल करो", "नीचे जाओ")) return LocalAction("UI_SCROLL_DOWN")
         if (hindi in setOf("ऊपर स्क्रॉल करो", "ऊपर जाओ", "पीछे स्क्रॉल करो")) return LocalAction("UI_SCROLL_UP")
         if (hindi in setOf("बाएं स्वाइप करो", "बाईं ओर स्वाइप करो")) return LocalAction("UI_SWIPE_LEFT")
         if (hindi in setOf("दाएं स्वाइप करो", "दाईं ओर स्वाइप करो")) return LocalAction("UI_SWIPE_RIGHT")
+        if (hindi in setOf("ऊपर स्वाइप करो", "ऊपर की ओर स्वाइप करो")) return LocalAction("UI_SWIPE_UP")
+        if (hindi in setOf("नीचे स्वाइप करो", "नीचे की ओर स्वाइप करो")) return LocalAction("UI_SWIPE_DOWN")
 
         val spoken = utterance.trim()
             .replace(Regex("^(?:hey\\s+)?jarvis[\\s,:-]*", RegexOption.IGNORE_CASE), "")
@@ -58,11 +61,14 @@ object LocalCommandRouter {
             .matchEntire(hinglish)?.groupValues?.get(1)
         if (hinglishApp != null) return LocalAction("OPEN_APP", appName = hinglishApp)
         if (hinglish in setOf("battery kitni hai", "battery batao")) return LocalAction("BATTERY_STATUS")
+        if (hinglish in setOf("mere liye koi update hai", "koi notification hai")) return LocalAction("READ_NOTIFICATIONS")
         if (hinglish in setOf("peeche jao", "wapas jao")) return LocalAction("UI_BACK")
         if (hinglish in setOf("neeche scroll karo", "scroll neeche")) return LocalAction("UI_SCROLL_DOWN")
         if (hinglish in setOf("upar scroll karo", "scroll upar", "scroll wapas")) return LocalAction("UI_SCROLL_UP")
         if (hinglish in setOf("left swipe karo", "baaye swipe karo")) return LocalAction("UI_SWIPE_LEFT")
         if (hinglish in setOf("right swipe karo", "daaye swipe karo")) return LocalAction("UI_SWIPE_RIGHT")
+        if (hinglish in setOf("up swipe karo", "upar swipe karo")) return LocalAction("UI_SWIPE_UP")
+        if (hinglish in setOf("down swipe karo", "neeche swipe karo")) return LocalAction("UI_SWIPE_DOWN")
         val dictated = Regex(
             "^(?:type|write|enter|dictate)(?:\\s+(?:this|the following|a message(?: saying)?|the message|message))?\\s+(.+)$",
             RegexOption.IGNORE_CASE,
@@ -123,7 +129,12 @@ object LocalCommandRouter {
         val systemAction = when (text) {
             "battery", "battery level", "battery status", "how much battery is left" -> "BATTERY_STATUS"
             "internet status", "check internet", "am i online", "check network" -> "NETWORK_STATUS"
-            "read notifications", "read my notifications", "what are my notifications" -> "READ_NOTIFICATIONS"
+            "read notifications", "read my notifications", "what are my notifications",
+            "is there any update for me", "is there any update",
+            "any update for me", "any update", "any updates for me", "any updates",
+            "do i have any updates", "do i have any new notifications",
+            "any notifications for me", "any notifications", "what is in my notification bar",
+            "whats in my notification bar", "whats new in my notifications" -> "READ_NOTIFICATIONS"
             "open settings", "show settings" -> "OPEN_SETTINGS"
             "open app settings", "open jarvis settings" -> "OPEN_APP_SETTINGS"
             "open bluetooth settings", "turn on bluetooth", "turn off bluetooth" -> "OPEN_BLUETOOTH_SETTINGS"
@@ -157,7 +168,9 @@ object LocalCommandRouter {
         val call = Regex("^(?:call|dial|phone|ring) (?:(?:my|the) )?(?:contact )?(.+)$").matchEntire(text)
         if (call != null) return LocalAction("CALL_CONTACT", target = call.groupValues[1])
 
-        if (Regex("^(?:send|send (?:the|this|my) message|send message|send it|send now)$").matches(text)) {
+        if (Regex("^(?:send|send (?:the|this|my) message|send message|send it|send now)$").matches(text) ||
+            Regex("^(?:tap|click|press) (?:on )?(?:the )?send(?: button)?$").matches(text)
+        ) {
             return LocalAction("UI_REQUEST_SEND")
         }
 
@@ -182,16 +195,19 @@ object LocalCommandRouter {
         if (Regex("\\b(go back|navigate back|back one page)\\b").containsMatchIn(text)) {
             return LocalAction("UI_BACK")
         }
-        if (Regex("\\b(scroll|swipe) (?:the page )?down\\b").containsMatchIn(text)) {
+        if (Regex("\\bscroll (?:the page )?down\\b").containsMatchIn(text)) {
             return LocalAction("UI_SCROLL_DOWN")
         }
-        if (Regex("\\b(scroll|swipe) (?:the page )?(?:up|back|back up)\\b").containsMatchIn(text)) {
+        if (Regex("\\bscroll (?:the page )?(?:up|back|back up)\\b").containsMatchIn(text)) {
             return LocalAction("UI_SCROLL_UP")
         }
-        if (Regex("\\b(?:swipe|scroll) (?:the page )?left\\b").containsMatchIn(text)) {
+        val swipe = Regex("\\b(?:swipe|slide) (?:the (?:page|screen) )?(?:to (?:the )?)?(left|right|up|down)\\b")
+            .find(text)?.groupValues?.get(1)
+        if (swipe != null) return LocalAction("UI_SWIPE_${swipe.uppercase(Locale.ROOT)}")
+        if (Regex("\\bscroll (?:the page )?left\\b").containsMatchIn(text)) {
             return LocalAction("UI_SWIPE_LEFT")
         }
-        if (Regex("\\b(?:swipe|scroll) (?:the page )?right\\b").containsMatchIn(text)) {
+        if (Regex("\\bscroll (?:the page )?right\\b").containsMatchIn(text)) {
             return LocalAction("UI_SWIPE_RIGHT")
         }
 

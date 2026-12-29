@@ -65,12 +65,17 @@ Test on an unlocked phone with microphone permission. Enable JARVIS screen navig
 | 58 | Open messages | Messaging app opens |
 | 59 | Open calendar | Calendar app opens |
 | 60 | Set brightness to 50 percent | Display settings opens; user adjusts brightness manually |
-| 61 | Swipe left | Current page moves left or reports that the app rejected the gesture |
-| 62 | Swipe right | Current page moves right or reports that the app rejected the gesture |
-| 63 | Scroll back | Current page moves upward or reports that the app rejected the gesture |
-| 64 | Tap on Search | Taps the single visible Search control; reports if missing or ambiguous |
-| 65 | Tap on a duplicated label | Asks for a more specific name; does not choose one randomly |
-| 66 | Tap on Send | Refuses the sensitive control; use the draft confirmation flow |
+| 61 | Swipe left | Finger moves ← on the unlocked screen, or Android reports a gesture error |
+| 62 | Swipe right | Finger moves → on the unlocked screen, or Android reports a gesture error |
+| 63 | Swipe up | Finger moves ↑ on the unlocked screen |
+| 64 | Swipe down | Finger moves ↓ on the unlocked screen |
+| 65 | Scroll back | Page content moves upward |
+| 66 | Tap on Search | Taps one visible Search control; reports missing or ambiguous targets |
+| 67 | Tap on Send after typing | Asks for confirmation; say Cancel during a dry run |
+| 68 | Say unclear words at Send confirmation | Asks again; does not send |
+| 69 | Say confirm call after Call Mom | Only test with a consented test contact; otherwise say Cancel |
+| 70 | Is there any update for me? | Reads up to three active notifications if access is enabled and phone unlocked |
+| 71 | Ask for updates with notification access off | Explains how to enable access |
 
 Also test portal tap and hold, Stop speaking, Pause listening, Stop assistant, typed command fallback, permission denial/retry, rotation, app switching, and service notification. System settings requests can be blocked by Android background launch rules; report the exact screen if that occurs.
 
