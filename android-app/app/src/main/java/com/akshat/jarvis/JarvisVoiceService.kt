@@ -530,18 +530,54 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
+    private suspend fun performCommandAction(
+        intentName: String,
+        appName: String?,
+        target: String?,
+        query: String?,
+    ): String? {
+        if (intentName == "CALL_CONTACT") {
+            startContactCall(target.orEmpty())
+            return null
+        }
+        val actionStartedAt = SystemClock.elapsedRealtime()
+        val result = executor.execute(intentName, appName, target, query)
+        android.util.Log.i(
+            "JARVIS_LATENCY",
+            "action=" + intentName + " ms=" + (SystemClock.elapsedRealtime() - actionStartedAt),
+        )
+        if (result.isFailure) {
+            return result.exceptionOrNull()?.message ?: "I couldn't complete that action."
+        }
+        if (intentName == "UI_TYPE_TEXT") {
+            val prompt = executor.execute("UI_REQUEST_SEND")
+            if (prompt.isSuccess) {
+                pendingSendUntil = SystemClock.elapsedRealtime() + 45_000L
+                android.util.Log.i("JARVIS_SEND", "Typed chat draft ready for confirmation")
+                return prompt.getOrThrow()
+            }
+            android.util.Log.i("JARVIS_SEND", "Typed text has no confirmed chat Send control")
+            return "Text entered, but I couldn't confirm a safe Send button in this chat. The text remains unsent."
+        }
+        if (intentName == "UI_REQUEST_SEND") {
+            pendingSendUntil = SystemClock.elapsedRealtime() + 45_000L
+            android.util.Log.i("JARVIS_SEND", "Voice send confirmation armed")
+        }
+        return result.getOrThrow()
+    }
+
     private suspend fun process(text: String) {
         update("Processing your command")
         val normalized = text.lowercase(Locale.ROOT).trim()
         val spokenDigits = normalized.split(Regex("\\s+")).all {
             it in setOf("zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine")
         }
-        if (Regex("\\b(pin|password|passcode|unlock code|security code|digit code|code is|my code)\\b").containsMatchIn(normalized) ||
+        if (Regex("\\b(pin|password|passcode|unlock code|security code|digit code|code is|my code|otp|verification code|one time password)\\b").containsMatchIn(normalized) ||
             Regex("\\b[0-9]{4,8}\\b").containsMatchIn(normalized) ||
             Regex("^(?:[0-9][\\s-]*){4,8}$").matches(normalized) ||
             (spokenDigits && normalized.split(Regex("\\s+")).size in 4..8)
         ) {
-            speakThen("Do not speak your device PIN. Unlock on the phone with its PIN or biometrics.") {
+            speakThen("Do not speak PINs, passwords, or verification codes. Enter them yourself on the phone.") {
                 listen(Mode.COMMAND)
             }
             return
@@ -602,28 +638,11 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
             }
             return
         }
-        if (local?.intent == "CALL_CONTACT") {
-            startContactCall(local.target.orEmpty())
-            return
-        }
         if (local != null) {
-            val actionStartedAt = SystemClock.elapsedRealtime()
-            val result = executor.execute(
-                local.intent,
-                local.appName,
-                local.target,
-                local.query,
+            val answer = performCommandAction(
+                local.intent, local.appName, local.target, local.query,
             )
-            android.util.Log.i("JARVIS_LATENCY", "local_action=${local.intent} ms=${SystemClock.elapsedRealtime() - actionStartedAt}")
-            if (local.intent == "UI_REQUEST_SEND" && result.isSuccess) {
-                pendingSendUntil = SystemClock.elapsedRealtime() + 45_000L
-                android.util.Log.i("JARVIS_SEND", "Voice send confirmation armed")
-            }
-            val answer = result.fold(
-                onSuccess = { it },
-                onFailure = { it.message ?: "I couldn't complete that action." },
-            )
-            speakThen(answer) { listen(if (mode == Mode.COMMAND) Mode.COMMAND else mode) }
+            if (answer != null) speakThen(answer) { listen(if (mode == Mode.COMMAND) Mode.COMMAND else mode) }
             return
         }
         val backendStartedAt = SystemClock.elapsedRealtime()
@@ -679,25 +698,24 @@ class JarvisVoiceService : Service(), TextToSpeech.OnInitListener {
         }
 
         android.util.Log.i("JARVIS_LATENCY", "backend_ms=${SystemClock.elapsedRealtime() - backendStartedAt}")
-        val answer = call.error ?: call.payload?.let { payload ->
-            if (!payload.success || payload.intent == "CHAT") {
-                payload.responseText
-            } else {
-                withContext(Dispatchers.Main.immediate) {
-                    executor.execute(
-                        payload.intent,
-                        payload.appName,
-                        payload.target,
-                        payload.query,
-                    ).fold(
-                        onSuccess = { it },
-                        onFailure = { it.message ?: "I couldn't complete that action." },
-                    )
-                }
-            }
-        } ?: "I couldn't understand the backend response."
-
-        speakThen(answer) { listen(if (mode == Mode.COMMAND) Mode.COMMAND else mode) }
+        val failure = call.error
+        if (failure != null) {
+            speakThen(failure) { listen(Mode.COMMAND) }
+            return
+        }
+        val payload = call.payload
+        if (payload == null) {
+            speakThen("I couldn't understand the backend response.") { listen(Mode.COMMAND) }
+            return
+        }
+        if (!payload.success || payload.intent == "CHAT") {
+            speakThen(payload.responseText) { listen(Mode.COMMAND) }
+            return
+        }
+        val answer = performCommandAction(
+            payload.intent, payload.appName, payload.target, payload.query,
+        )
+        if (answer != null) speakThen(answer) { listen(if (mode == Mode.COMMAND) Mode.COMMAND else mode) }
     }
 
     private fun update(text: String) {

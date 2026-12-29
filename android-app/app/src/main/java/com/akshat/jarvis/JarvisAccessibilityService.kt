@@ -332,26 +332,67 @@ class JarvisAccessibilityService : AccessibilityService() {
         return "Text entered. It has not been sent."
     }
 
-    fun prepareDraftForSend(): String {
-        checkMainThread()
-        requireCurrentDraft()
+    suspend fun prepareDraftForSend(): String = withContext(Dispatchers.Main.immediate) {
+        val (root, field) = awaitCurrentDraft()
+        if (findSendControl(root, field) == null) {
+            error("I can see the draft, but not a safe Send button beside a chat message field.")
+        }
         Log.i(TAG, "Send draft ready for confirmation")
-        return "Send the typed message? Say yes or confirm send, or cancel."
+        "I typed the message in this chat. Should I send it? Say confirm send or cancel."
     }
 
-    fun sendConfirmedDraft(): String {
-        checkMainThread()
-        requireCurrentDraft()
-        val root = rootInActiveWindow ?: error("Open the chat before sending.")
+    suspend fun sendConfirmedDraft(): String = withContext(Dispatchers.Main.immediate) {
+        val (root, field) = awaitCurrentDraft()
+        val control = findSendControl(root, field)
+            ?: error("I cannot find Send beside the current chat draft.")
+        if (!control.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+            error("The app did not accept the Send tap. The draft is still there.")
+        }
+        draft = null
+        Log.i(TAG, "Confirmed Send tap accepted")
+        "I tapped Send. Check the chat for delivery."
+    }
+
+    private suspend fun awaitCurrentDraft(): Pair<AccessibilityNodeInfo, AccessibilityNodeInfo> {
+        val saved = draft ?: error("I have no recent JARVIS draft. Say type, then your message.")
+        repeat(15) {
+            val root = rootInActiveWindow
+            if (root?.packageName?.toString() == saved.packageName) {
+                val field = findWritableField(root)
+                if (field != null) {
+                    if (field.text?.toString() != saved.text) {
+                        error("The draft changed after typing. Say type, then the message again.")
+                    }
+                    return root to field
+                }
+            }
+            delay(100)
+        }
+        error("Return to the chat containing the draft, then say send the message again.")
+    }
+
+    private fun findSendControl(
+        root: AccessibilityNodeInfo,
+        field: AccessibilityNodeInfo,
+    ): AccessibilityNodeInfo? {
+        val composerLabel = listOfNotNull(
+            field.hintText, field.contentDescription, field.viewIdResourceName,
+        ).joinToString(" ").lowercase(Locale.ROOT)
+        val whatsappEntry = root.packageName?.toString() in setOf("com.whatsapp", "com.whatsapp.w4b") &&
+            field.viewIdResourceName.orEmpty().lowercase(Locale.ROOT).endsWith(":id/entry")
+        if (!Regex("message|reply|chat|compose|संदेश|जवाब").containsMatchIn(composerLabel) &&
+            !whatsappEntry
+        ) {
+            return null
+        }
+        val fieldBounds = Rect().also(field::getBoundsInScreen)
         val nodes = mutableListOf<AccessibilityNodeInfo>()
         collectNodes(root, nodes)
-        val field = findWritableField(root) ?: error("Open the chat before sending.")
-        val fieldBounds = Rect().also(field::getBoundsInScreen)
         val sendControls = nodes.asSequence()
-            .filter { it.isVisibleToUser && it.isEnabled && !it.isEditable }
+            .filter { it.isVisibleToUser && it.isEnabled && !it.isEditable && !it.isPassword }
             .filter { node ->
                 val labelMatches = listOfNotNull(node.text, node.contentDescription).any { label ->
-                    label.toString().trim().lowercase(Locale.ROOT) in setOf("send", "send message")
+                    label.toString().trim().lowercase(Locale.ROOT) in setOf("send", "send message", "भेजें")
                 }
                 val id = node.viewIdResourceName.orEmpty().lowercase(Locale.ROOT)
                 labelMatches || id.endsWith(":id/send") || id.endsWith(":id/send_button")
@@ -365,29 +406,8 @@ class JarvisAccessibilityService : AccessibilityService() {
             .filter { it.second <= 400 }
             .sortedBy { it.second }
             .toList()
-        Log.i(TAG, "Matching Send controls near draft: ${sendControls.size}")
-        val control = sendControls.firstOrNull()?.first
-            ?: error("I couldn't find Send beside the current draft. Open the chat and try again.")
-        if (!control.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-            error("The app did not accept the Send tap. The draft is still there.")
-        }
-        draft = null
-        Log.i(TAG, "Confirmed Send tap accepted")
-        return "I tapped Send. Check the chat for delivery."
-    }
-
-    private fun requireCurrentDraft() {
-        val saved = draft ?: error("I have no recent JARVIS draft. Say type, then your message.")
-        val root = rootInActiveWindow ?: error("Open the chat before sending.")
-        if (root.packageName?.toString() != saved.packageName) {
-            draft = null
-            error("You changed apps. Type the message again in the current chat.")
-        }
-        val field = findWritableField(root) ?: error("I can't see the chat's text field.")
-        if (field.text?.toString() != saved.text) {
-            draft = null
-            error("The draft changed after typing. Say type, then the message again.")
-        }
+        Log.i(TAG, "Matching Send controls near draft: " + sendControls.size)
+        return sendControls.firstOrNull()?.first
     }
 
     private fun findWritableField(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {

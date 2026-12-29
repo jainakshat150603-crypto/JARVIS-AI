@@ -74,6 +74,13 @@ object LocalCommandRouter {
             RegexOption.IGNORE_CASE,
         ).matchEntire(spoken)
         if (dictated != null) return LocalAction("UI_TYPE_TEXT", query = dictated.groupValues[1].trim())
+        val messageForCurrentChat = Regex(
+            "^(?:send (?:a|the|this) message (?:saying|that says)|reply (?:with|saying))\\s+(.+)$",
+            RegexOption.IGNORE_CASE,
+        ).matchEntire(spoken)
+        if (messageForCurrentChat != null) {
+            return LocalAction("UI_TYPE_TEXT", query = messageForCurrentChat.groupValues[1].trim())
+        }
 
         var text = utterance.lowercase(Locale.ROOT)
             .replace(Regex("[^a-z0-9 ]"), " ")
@@ -96,8 +103,8 @@ object LocalCommandRouter {
             .matchEntire(spoken)
             ?: Regex("^send\\s+(.+?)\\s+(?:a )?(?:message|text)\\s+(?:that says|saying)\\s+(.+)$", RegexOption.IGNORE_CASE)
                 .matchEntire(spoken)
-        if (sms != null) return LocalAction("COMPOSE_SMS", target = sms.groupValues[1].trim().take(60),
-            query = sms.groupValues[2].trim().take(500))
+        if (sms != null) return LocalAction("COMPOSE_SMS", target = sms.groupValues[1].trim(),
+            query = sms.groupValues[2].trim())
         val contactSearch = Regex("^(?:find|search for|look up) (?:contact )?(.+?)(?: in contacts)?$", RegexOption.IGNORE_CASE)
             .matchEntire(spoken)?.groupValues?.get(1)?.trim()
         if (contactSearch != null && spoken.contains("contact", ignoreCase = true))
@@ -165,10 +172,11 @@ object LocalCommandRouter {
         }
         if (systemAction != null) return LocalAction(systemAction)
 
-        val call = Regex("^(?:call|dial|phone|ring) (?:(?:my|the) )?(?:contact )?(.+)$").matchEntire(text)
+        val call = Regex("^(?:call|dial|phone|ring|make (?:a )?call to|place (?:a )?call to) (?:(?:my|the) )?(?:contact )?(.+)$")
+            .matchEntire(text) ?: Regex("^give (.+) a call$").matchEntire(text)
         if (call != null) return LocalAction("CALL_CONTACT", target = call.groupValues[1])
 
-        if (Regex("^(?:send|send (?:the|this|my) message|send message|send it|send now)$").matches(text) ||
+        if (Regex("^(?:send|send (?:a|the|this|my) message|send message|send it|send now|send this|send the text|confirm send)$").matches(text) ||
             Regex("^(?:tap|click|press) (?:on )?(?:the )?send(?: button)?$").matches(text)
         ) {
             return LocalAction("UI_REQUEST_SEND")

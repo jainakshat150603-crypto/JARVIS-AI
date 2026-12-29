@@ -22,7 +22,21 @@ def test_screen_gestures_and_named_tap():
     tap = route_command("tap on the Login button")
     assert tap.intent == "UI_ACTIVATE"
     assert tap.parameters == {"target": "login button"}
-    assert route_command("tap on Send").intent == "UNSUPPORTED"
+    assert route_command("tap on Send").intent == "UI_REQUEST_SEND"
+
+
+def test_call_and_chat_draft_require_on_device_confirmation():
+    call = route_command("make a call to Mom")
+    assert call.intent == "CALL_CONTACT"
+    assert call.parameters == {"target": "mom"}
+    assert call.requires_confirmation
+    send = route_command("send this message")
+    assert send.intent == "UI_REQUEST_SEND"
+    assert send.requires_confirmation
+    typed = route_command("send a message saying Hi, how are you?")
+    assert typed.intent == "UI_TYPE_TEXT"
+    assert typed.parameters == {"query": "Hi, how are you?"}
+    assert not typed.requires_confirmation
 
 
 def test_official_action_routing():

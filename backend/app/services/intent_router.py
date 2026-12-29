@@ -7,6 +7,7 @@ def _result(intent: str, parameters: dict | None = None, text: str = "Okay.") ->
         intent=intent,
         parameters=parameters or {},
         response_text=text,
+        requires_confirmation=intent in {"CALL_CONTACT", "UI_REQUEST_SEND"},
     )
 
 def route_command(text: str) -> CommandResponse | None:
@@ -15,6 +16,45 @@ def route_command(text: str) -> CommandResponse | None:
     normalized = re.sub(r"^(?:(?:hey )?jarvis)[ ,]*", "", normalized).strip()
     spoken = re.sub(r"^(?:hey\s+)?jarvis[,\s]*", "", text.strip(), flags=re.I)
     spoken = re.sub(r"^please\s+", "", spoken, flags=re.I)
+
+    spoken = re.sub(r"^(?:can you|could you|would you)\s+", "", spoken, flags=re.I)
+    plain = re.sub(r"^(?:please|can you|could you|would you)\s+", "", normalized).strip()
+
+    call = re.fullmatch(
+        r"(?:call|dial|phone|make (?:a )?call to|place (?:a )?call to) "
+        r"(?:(?:my|the) )?(?:contact )?(.+)",
+        plain,
+    )
+    if call:
+        target = call.group(1).strip()
+        if 2 <= len(target) <= 60 and re.search(r"[a-z]", target):
+            return _result("CALL_CONTACT", {"target": target}, "I will find the contact and ask before calling.")
+        return CommandResponse(success=False, intent="NEEDS_DETAILS", parameters={},
+                               response_text="Say a contact name with at least two letters.")
+    if re.fullmatch(
+        r"(?:send|send (?:a|the|this|my) message|send message|send it|send now|"
+        r"send this|send the text|confirm send|(?:tap|click|press) (?:on )?(?:the )?send(?: button)?)",
+        plain,
+    ):
+        return _result("UI_REQUEST_SEND", text="I will check the draft and ask before sending.")
+    dictated = re.fullmatch(
+        r"(?:type|write|enter|dictate)(?:\s+(?:this|the following|a message(?: saying)?|"
+        r"the message|message))?\s+(.+)",
+        spoken,
+        flags=re.I,
+    )
+    if not dictated:
+        dictated = re.fullmatch(
+            r"(?:send (?:a|the|this) message (?:saying|that says)|reply (?:with|saying))\s+(.+)",
+            spoken,
+            flags=re.I,
+        )
+    if dictated:
+        value = dictated.group(1).strip()
+        if 1 <= len(value) <= 500:
+            return _result("UI_TYPE_TEXT", {"query": value}, "I will type this in the open chat and ask before sending.")
+        return CommandResponse(success=False, intent="NEEDS_DETAILS", parameters={},
+                               response_text="Message text must be 500 characters or fewer.")
 
     alarm = re.fullmatch(
         r"(?:set (?:an? )?alarm for|wake me up at)\s+(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)",

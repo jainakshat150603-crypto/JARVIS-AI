@@ -29,8 +29,8 @@ Test on an unlocked phone with microphone permission. Enable JARVIS screen navig
 | 23 | Go home | Android home screen |
 | 24 | Search for Rahul | Searches in current app or explains no search field |
 | 25 | Open chat with Rahul | Opens visible chat or searches; no false success |
-| 26 | Type Hi, how are you? | Draft text appears; message stays unsent |
-| 27 | Send the message | Confirmation question; say Cancel during dry run |
+| 26 | Type Hi, how are you? | Chat draft appears; JARVIS asks for confirmation and leaves it unsent |
+| 27 | Send the message | Repeats confirmation for the visible unchanged draft; say Cancel during dry run |
 | 28 | Call Mom | Contact match and confirmation; say Cancel during dry run |
 | 29 | Play music | Media play request |
 | 30 | Pause music | Media pause request |
@@ -76,6 +76,10 @@ Test on an unlocked phone with microphone permission. Enable JARVIS screen navig
 | 69 | Say confirm call after Call Mom | Only test with a consented test contact; otherwise say Cancel |
 | 70 | Is there any update for me? | Reads up to three active notifications if access is enabled and phone unlocked |
 | 71 | Ask for updates with notification access off | Explains how to enable access |
+| 72 | Make a call to Mom | Finds the contact and asks before calling |
+| 73 | Send a message saying Hello | Types only in an open chat and asks before sending |
+| 74 | Could you send it from this chat | Existing draft enters confirmation; no direct send |
+| 75 | Type into a non-chat text field | Text is entered only; no Send confirmation is armed |
 
 Also test portal tap and hold, Stop speaking, Pause listening, Stop assistant, typed command fallback, permission denial/retry, rotation, app switching, and service notification. System settings requests can be blocked by Android background launch rules; report the exact screen if that occurs.
 

@@ -82,5 +82,12 @@ class LocalCommandRouterTest {
         val action = LocalCommandRouter.route("Type Hi, how are you?")
         assertEquals("UI_TYPE_TEXT", action?.intent)
         assertEquals("Hi, how are you?", action?.query)
+        val reply = LocalCommandRouter.route("Send a message saying Hi, how are you?")
+        assertEquals("UI_TYPE_TEXT", reply?.intent)
+        assertEquals("Hi, how are you?", reply?.query)
+        assertEquals("UI_REQUEST_SEND", LocalCommandRouter.route("send a message")?.intent)
+        assertEquals("UI_REQUEST_SEND", LocalCommandRouter.route("confirm send")?.intent)
+        assertEquals("CALL_CONTACT", LocalCommandRouter.route("make a call to Mom")?.intent)
+        assertEquals("mom", LocalCommandRouter.route("make a call to Mom")?.target)
     }
 }
