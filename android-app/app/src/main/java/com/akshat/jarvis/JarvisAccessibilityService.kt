@@ -378,36 +378,66 @@ class JarvisAccessibilityService : AccessibilityService() {
         val composerLabel = listOfNotNull(
             field.hintText, field.contentDescription, field.viewIdResourceName,
         ).joinToString(" ").lowercase(Locale.ROOT)
-        val whatsappEntry = root.packageName?.toString() in setOf("com.whatsapp", "com.whatsapp.w4b") &&
+        val packageName = root.packageName?.toString().orEmpty()
+        val whatsappEntry = packageName in setOf("com.whatsapp", "com.whatsapp.w4b") &&
             field.viewIdResourceName.orEmpty().lowercase(Locale.ROOT).endsWith(":id/entry")
-        if (!Regex("message|reply|chat|compose|संदेश|जवाब").containsMatchIn(composerLabel) &&
-            !whatsappEntry
-        ) {
-            return null
-        }
+        val likelyComposer = whatsappEntry ||
+            Regex("message|reply|chat|compose|संदेश|जवाब").containsMatchIn(composerLabel)
         val fieldBounds = Rect().also(field::getBoundsInScreen)
         val nodes = mutableListOf<AccessibilityNodeInfo>()
         collectNodes(root, nodes)
-        val sendControls = nodes.asSequence()
+
+        data class Candidate(
+            val control: AccessibilityNodeInfo,
+            val distanceY: Int,
+            val distanceX: Int,
+            val semantic: Boolean,
+        )
+
+        val candidates = nodes.asSequence()
             .filter { it.isVisibleToUser && it.isEnabled && !it.isEditable && !it.isPassword }
-            .filter { node ->
-                val labelMatches = listOfNotNull(node.text, node.contentDescription).any { label ->
-                    label.toString().trim().lowercase(Locale.ROOT) in setOf("send", "send message", "भेजें")
-                }
+            .mapNotNull { node ->
+                val labels = listOfNotNull(node.text?.toString(), node.contentDescription?.toString())
+                    .map { it.trim().lowercase(Locale.ROOT) }
                 val id = node.viewIdResourceName.orEmpty().lowercase(Locale.ROOT)
-                labelMatches || id.endsWith(":id/send") || id.endsWith(":id/send_button")
-            }
-            .mapNotNull(::clickableAncestor)
-            .distinctBy { it.hashCode() }
-            .map { control ->
+                val semantic = labels.any { it == "send" || it == "send message" || it == "भेजें" } ||
+                    id.endsWith(":id/send") ||
+                    id.endsWith(":id/send_button") ||
+                    id.endsWith(":id/message_send") ||
+                    id.endsWith(":id/send_message")
+                val control = clickableAncestor(node) ?: return@mapNotNull null
+                if (control.isEditable || control.isPassword) return@mapNotNull null
                 val bounds = Rect().also(control::getBoundsInScreen)
-                control to kotlin.math.abs(bounds.centerY() - fieldBounds.centerY())
+                val distanceY = kotlin.math.abs(bounds.centerY() - fieldBounds.centerY())
+                val distanceX = kotlin.math.abs(bounds.left - fieldBounds.right)
+                val iconSized = bounds.width() in 20..240 && bounds.height() in 20..240
+                val isToRightOfComposer = bounds.centerX() >= fieldBounds.right - 24
+                val nearby = distanceY <= maxOf(180, fieldBounds.height() * 2) &&
+                    isToRightOfComposer && iconSized
+                val excluded = labels.any {
+                    it.contains("attach") || it.contains("camera") || it.contains("microphone") ||
+                        it.contains("voice") || it.contains("emoji") || it == "plus" ||
+                        it == "add" || it.contains("gallery") || it.contains("sticker")
+                }
+                if (excluded || !nearby || (!semantic && !likelyComposer)) return@mapNotNull null
+                Candidate(control, distanceY, distanceX, semantic)
             }
-            .filter { it.second <= 400 }
-            .sortedBy { it.second }
+            .distinctBy { it.control.hashCode() }
             .toList()
-        Log.i(TAG, "Matching Send controls near draft: " + sendControls.size)
-        return sendControls.firstOrNull()?.first
+        val semantic = candidates.filter { it.semantic }
+            .sortedWith(compareBy<Candidate> { it.distanceY }.thenBy { it.distanceX })
+            .firstOrNull()
+        val iconFallback = candidates.filterNot { it.semantic }
+            .sortedWith(compareBy<Candidate> { it.distanceX }.thenBy { it.distanceY })
+            .firstOrNull()
+        val selected = semantic ?: iconFallback
+        Log.i(
+            TAG,
+            "Send control candidates package=$packageName semantic=" +
+                candidates.count { it.semantic } +
+                " iconFallback=" + candidates.count { !it.semantic },
+        )
+        return selected?.control
     }
 
     private fun findWritableField(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
